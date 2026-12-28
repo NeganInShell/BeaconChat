@@ -1,0 +1,128 @@
+"""Message send/edit/delete/reaction/read/typing and paginated history."""
+
+from ..db import messages as db_msg
+from ..db import users as db_users
+from ..db.chats import can_write, chat_member_ids, is_blocked, set_read
+from ..delivery import push_chat_lists, send_obj, send_to_chat
+
+
+def _profiles():
+    return db_users.all_profiles()
+
+
+def _require_write(user, chat_id):
+    if not can_write(chat_id, user["id"]):
+        raise ValueError("دسترسی به این گفتگو نداری")
+
+
+def _check_dm_block(chat_id, sender_id):
+    members = chat_member_ids(chat_id)
+    if len(members) == 2:
+        other = next((m for m in members if m != sender_id), None)
+        if other and is_blocked(other, sender_id):
+            raise ValueError("نمی‌توانی برای این کاربر پیام بفرستی")
+
+
+def _clean_media(media):
+    if not isinstance(media, dict):
+        return None
+    url = str(media.get("url") or "")
+    if not url.startswith("/uploads/") or ".." in url:
+        raise ValueError("پیوست نامعتبر است")
+    return {
+        "kind": media.get("kind") if media.get("kind") in ("image", "video", "audio", "file") else "file",
+        "url": url, "name": str(media.get("name") or "فایل")[:120],
+        "size": int(media.get("size") or 0),
+    }
+
+
+async def handle_history(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    if chat_id == "saved":
+        items = db_msg.saved_messages(user["id"], _profiles())
+        await send_obj(ws, {"type": "history", "chat_id": "saved", "messages": items,
+                            "has_more": False, "next_before": None})
+        return
+    _require_write(user, chat_id)
+    items, has_more, next_before = db_msg.history(
+        chat_id, user["id"], _profiles(), before=msg.get("before"), limit=msg.get("limit"))
+    await send_obj(ws, {"type": "history", "chat_id": chat_id, "messages": items,
+                        "has_more": has_more, "next_before": next_before})
+
+
+async def handle_search(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    items = db_msg.search_messages(chat_id, user["id"], msg.get("query"), msg.get("limit"), _profiles())
+    await send_obj(ws, {"type": "search", "chat_id": chat_id, "messages": items})
+
+
+async def handle_save(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    db_msg.save_message(user["id"], msg.get("id"))
+    await send_obj(ws, {"type": "saved", "chat_id": chat_id, "id": msg.get("id"), "saved": True})
+    await push_chat_lists([user["id"]], _profiles())
+
+
+async def handle_unsave(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    db_msg.unsave_message(user["id"], msg.get("id"))
+    await send_obj(ws, {"type": "saved", "chat_id": chat_id, "id": msg.get("id"), "saved": False})
+    await push_chat_lists([user["id"]], _profiles())
+
+
+async def handle_message(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    _check_dm_block(chat_id, user["id"])
+    m = db_msg.add_message(chat_id, user["id"], msg.get("text"), _clean_media(msg.get("media")),
+                           msg.get("reply_to"), msg.get("forward_from"), _profiles())
+    await send_to_chat(chat_id, {"type": "message", **m})
+    await push_chat_lists(chat_member_ids(chat_id), _profiles())
+
+
+async def handle_edit(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    m = db_msg.edit_message(chat_id, msg.get("id"), user["id"], msg.get("text"), _profiles())
+    if m:
+        await send_to_chat(chat_id, {"type": "edited", **m})
+
+
+async def handle_delete(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    scope = "me" if msg.get("scope") == "me" else "all"
+    event = db_msg.delete_message(chat_id, msg.get("id"), user["id"], scope)
+    if scope == "me":
+        await send_obj(ws, {"type": "deleted", **event})
+    else:
+        await send_to_chat(chat_id, {"type": "deleted", **event})
+    await push_chat_lists([user["id"]], _profiles())
+
+
+async def handle_react(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    event = db_msg.toggle_reaction(chat_id, msg.get("id"), user["id"], msg.get("emoji"), _profiles())
+    await send_to_chat(chat_id, {"type": "reaction", **event})
+
+
+async def handle_read(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    up_to = float(msg.get("up_to") or 0)
+    set_read(chat_id, user["id"], up_to)
+    await send_to_chat(chat_id, {"type": "read", "chat_id": chat_id,
+                                 "user_id": user["id"], "up_to": up_to}, exclude_user=user["id"])
+    await push_chat_lists([user["id"]], _profiles())
+
+
+async def handle_typing(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    await send_to_chat(chat_id, {"type": "typing", "chat_id": chat_id,
+                                 "user_id": user["id"], "isTyping": bool(msg.get("isTyping"))},
+                       exclude_user=user["id"])

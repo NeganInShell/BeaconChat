@@ -1,0 +1,157 @@
+// Message bubble construction, reactions, reply/edit/delete controls.
+
+import { el, REACTIONS } from "./constants.js";
+import { state, esc, initials, fmtSize, timeOf, displayName, msgPreview, scrollDown, toast } from "./state.js";
+import { send } from "./connection.js";
+import { openLight } from "./lightbox.js";
+import { setReply } from "./composer.js";
+import { openForward } from "./modals.js";
+
+function buildMedia(media) {
+  const wrap = document.createElement("div");
+  if (media.kind === "image") {
+    const a = document.createElement("div"); a.className = "media";
+    const img = document.createElement("img"); img.src = media.url; img.loading = "lazy";
+    img.onclick = () => openLight(media, "image"); a.appendChild(img); wrap.appendChild(a);
+  } else if (media.kind === "video") {
+    const a = document.createElement("div"); a.className = "media";
+    const v = document.createElement("video"); v.src = media.url; v.controls = true; v.preload = "metadata";
+    a.appendChild(v); wrap.appendChild(a);
+  } else if (media.kind === "audio") {
+    const a = document.createElement("div"); a.className = "media audio";
+    const au = document.createElement("audio"); au.src = media.url; au.controls = true; a.appendChild(au); wrap.appendChild(a);
+  } else {
+    const a = document.createElement("a"); a.className = "file-card"; a.href = media.url;
+    a.target = "_blank"; a.download = media.name || "file";
+    a.innerHTML = `<div class="file-ic">📄</div><div class="file-meta"><div class="file-name">${esc(media.name || "فایل")}</div><div class="file-size">${fmtSize(media.size || 0)}</div></div>`;
+    wrap.appendChild(a);
+  }
+  return wrap;
+}
+
+function buildReply(m) {
+  const ref = (state.messages[m.chat_id] || []).find((x) => x.id === m.reply_to);
+  const box = document.createElement("div"); box.className = "reply-quote";
+  box.textContent = "↩️ " + displayName(ref?.sender) + ": " + (msgPreview(ref) || "پیام");
+  box.onclick = () => el.messages.querySelector(`[data-id="${m.reply_to}"]`)?.scrollIntoView({ block: "center" });
+  return box;
+}
+
+function buildReactions(m) {
+  const row = document.createElement("div"); row.className = "reactions";
+  Object.entries(m.reactions || {}).forEach(([emoji, users]) => {
+    if (!users.length) return;
+    const chip = document.createElement("button"); chip.className = "react-chip";
+    if (users.includes(state.me?.id)) chip.classList.add("mine");
+    chip.textContent = emoji + " " + users.length;
+    chip.title = users.map(displayName).join("، ");
+    chip.onclick = () => send({ type: "react", chat_id: m.chat_id, id: m.id, emoji });
+    row.appendChild(chip);
+  });
+  return row;
+}
+
+function addActions(bubble, m, mine, canDeleteAll) {
+  const act = document.createElement("div"); act.className = "msg-actions";
+  const add = (label, title, fn) => {
+    const b = document.createElement("button"); b.textContent = label; b.title = title;
+    b.onclick = (e) => { e.stopPropagation(); fn(); }; act.appendChild(b);
+  };
+  add("↩", "پاسخ", () => setReply(m));
+  add("☺", "واکنش", () => {
+    const picker = document.createElement("div"); picker.className = "react-picker";
+    REACTIONS.forEach((em) => {
+      const b = document.createElement("button"); b.textContent = em;
+      b.onclick = (e) => { e.stopPropagation(); send({ type: "react", chat_id: m.chat_id, id: m.id, emoji: em }); picker.remove(); };
+      picker.appendChild(b);
+    });
+    bubble.appendChild(picker);
+  });
+  if (mine) add("✎", "ویرایش", () => startEdit(bubble, m));
+  add("↪", "فوروارد", () => openForward(m));
+  add("🔖", state.saved.has(m.id) ? "خارج کردن از ذخیره" : "ذخیره کردن", () => {
+    if (state.saved.has(m.id)) { state.saved.delete(m.id); send({ type: "unsave", chat_id: m.chat_id, id: m.id }); }
+    else { state.saved.add(m.id); send({ type: "save", chat_id: m.chat_id, id: m.id }); }
+  });
+  add("🗑", "حذف", () => showDeleteMenu(bubble, m, mine, canDeleteAll));
+  bubble.appendChild(act);
+}
+
+function showDeleteMenu(bubble, m, mine, canDeleteAll) {
+  const menu = document.createElement("div"); menu.className = "delete-menu";
+  const mk = (label, scope, fn) => {
+    const b = document.createElement("button"); b.textContent = label;
+    b.onclick = (e) => { e.stopPropagation(); fn(); menu.remove(); }; menu.appendChild(b);
+  };
+  if (mine && canDeleteAll) mk("حذف برای همه", "all", () => send({ type: "delete", chat_id: m.chat_id, id: m.id, scope: "all" }));
+  mk(mine ? "حذف فقط برای من" : "حذف برای من", "me", () => send({ type: "delete", chat_id: m.chat_id, id: m.id, scope: "me" }));
+  bubble.appendChild(menu);
+}
+
+function startEdit(bubble, m) {
+  const ta = document.createElement("textarea"); ta.className = "edit-box"; ta.value = m.text || "";
+  const save = document.createElement("button"); save.className = "btn-ghost"; save.textContent = "ذخیره";
+  const cancel = document.createElement("button"); cancel.className = "btn-ghost"; cancel.textContent = "انصراف";
+  const row = document.createElement("div"); row.className = "edit-row"; row.append(save, cancel);
+  bubble.innerHTML = ""; bubble.append(ta, row); ta.focus();
+  const done = () => { const t = ta.value.trim(); if (t && t !== m.text) send({ type: "edit", chat_id: m.chat_id, id: m.id, text: t }); };
+  save.onclick = done; cancel.onclick = () => rebuildBubble(bubble, m);
+  ta.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); done(); } if (e.key === "Escape") rebuildBubble(bubble, m); };
+}
+
+function rebuildBubble(bubble, m) {
+  const node = buildMessageNode(m);
+  bubble.closest(".msg")?.replaceWith(node);
+}
+
+export function buildMessageNode(m) {
+  const chat = state.chats[m.chat_id];
+  const mine = m.sender === state.me?.id;
+  const p = state.profiles[m.sender] || {};
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + (mine ? "me" : "other");
+  wrap.dataset.id = m.id;
+  const av = document.createElement("div"); av.className = "msg-avatar";
+  av.style.background = (m.color || "#888") + "22"; av.textContent = m.avatar || initials(m.sender);
+  const col = document.createElement("div");
+  const bubble = document.createElement("div"); bubble.className = "bubble";
+
+  if (!mine && chat?.type !== "dm") {
+    const nm = document.createElement("div"); nm.className = "msg-name";
+    nm.style.color = m.color || "#fff"; nm.textContent = m.sender_name || displayName(m.sender);
+    bubble.appendChild(nm);
+  }
+  if (m.reply_to) bubble.appendChild(buildReply(m));
+  const body = document.createElement("div"); body.className = "msg-text";
+  body.innerHTML = esc(m.text || "").replace(/\n/g, "<br>"); bubble.appendChild(body);
+  if (m.media) bubble.appendChild(buildMedia(m.media));
+  if (m.forward_from) { const fw = document.createElement("div"); fw.className = "msg-edited"; fw.textContent = "↪️ فورواردی"; bubble.appendChild(fw); }
+
+  const tm = document.createElement("div"); tm.className = "msg-time";
+  const ticks = mine ? ((state.readMarks[m.chat_id] || 0) >= m.created_at ? " ✓✓" : " ✓") : "";
+  tm.textContent = timeOf(m.created_at) + (m.edited_at ? " (ویرایش‌شده)" : "") + ticks;
+  bubble.appendChild(tm);
+  if (m.reactions && Object.keys(m.reactions).length) bubble.appendChild(buildReactions(m));
+
+  const canDeleteAll = mine || chat?.role === "owner" || chat?.role === "admin";
+  if (!m.deleted) addActions(bubble, m, mine, canDeleteAll);
+  col.appendChild(bubble); wrap.append(av, col);
+  return wrap;
+}
+
+export function updateMessageNode(m) {
+  const old = el.messages.querySelector(`[data-id="${m.id}"]`);
+  if (!old) return;
+  const fresh = buildMessageNode(m);
+  old.replaceWith(fresh);
+  scrollDown();
+}
+
+export function removeMessageNode(id) {
+  el.messages.querySelector(`[data-id="${id}"]`)?.remove();
+}
+
+export function addSystemNode(text) {
+  const d = document.createElement("div"); d.className = "sys"; d.textContent = text;
+  el.messages.appendChild(d); scrollDown();
+}

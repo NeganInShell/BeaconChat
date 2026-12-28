@@ -1,0 +1,1 @@
+"""Beacon Chat server package."""
