@@ -6,7 +6,7 @@ import time
 from ..config import AVATARS, COLORS, GLOBAL_CHAT, SESSION_TTL
 from ..security import hash_password, new_token, norm_username, token_hash
 from ..state import uid
-from .core import connect, write_lock
+from .core import connect, write_con
 
 MAX_PROFILES = 10
 
@@ -113,10 +113,8 @@ def create_user(username, display_name, password):
     if len(password or "") < 8:
         raise ValueError("رمز باید حداقل ۸ کاراکتر باشد")
     now = time.time()
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         if con.execute("SELECT 1 FROM users WHERE username=?", (name,)).fetchone():
-            con.close()
             raise ValueError("این نام کاربری قبلاً گرفته شده")
         user_id = uid()
         disp = (display_name or name).strip()[:32]
@@ -130,27 +128,19 @@ def create_user(username, display_name, password):
                     (pid, user_id, disp, avatar, color, "", "", now))
         con.execute("INSERT OR IGNORE INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,?,?)",
                     (GLOBAL_CHAT, user_id, "member", now))
-        con.commit()
-        con.close()
     return user_by_id(user_id)
 
 
 def set_last_seen(user_id):
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("UPDATE users SET last_seen_at=? WHERE id=?", (time.time(), user_id))
-        con.commit()
-        con.close()
 
 
 def set_password(user_id, password):
     if len(password or "") < 8:
         raise ValueError("رمز باید حداقل ۸ کاراکتر باشد")
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id))
-        con.commit()
-        con.close()
 
 
 def verify_login(username, password):
@@ -178,20 +168,16 @@ def list_profiles(user_id):
 
 
 def update_profile(user_id, fields, profile_id=None):
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         row = con.execute("SELECT active_profile_id FROM users WHERE id=?", (user_id,)).fetchone()
         if not row:
-            con.close()
             raise ValueError("کاربر یافت نشد")
         target = profile_id or row["active_profile_id"]
         if not target:
-            con.close()
             raise ValueError("پروفایل فعال پیدا نشد")
         own = con.execute("SELECT * FROM user_profiles WHERE id=? AND user_id=?",
                           (target, user_id)).fetchone()
         if not own:
-            con.close()
             raise ValueError("پروفایل نامعتبر است")
         allowed = {}
         if "display_name" in fields:
@@ -212,15 +198,12 @@ def update_profile(user_id, fields, profile_id=None):
                 raise ValueError("آدرس عکس نامعتبر است")
             allowed["photo_url"] = v
         if not allowed:
-            con.close()
             return user_by_id(user_id)
         con.execute("UPDATE user_profiles SET " + ",".join(k + "=?" for k in allowed) + " WHERE id=?",
                     [*allowed.values(), target])
         if target == row["active_profile_id"]:
             con.execute("UPDATE users SET " + ",".join(k + "=?" for k in allowed) + " WHERE id=?",
                         [*allowed.values(), user_id])
-        con.commit()
-        con.close()
     return user_by_id(user_id)
 
 
@@ -238,46 +221,35 @@ def add_profile(user_id, fields):
         raise ValueError("آدرس عکس نامعتبر است")
     pid = uid()
     now = time.time()
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         cnt = con.execute("SELECT COUNT(*) FROM user_profiles WHERE user_id=?", (user_id,)).fetchone()[0]
         if cnt >= MAX_PROFILES:
-            con.close()
             raise ValueError("حداکثر ۱۰ پروفایل مجاز است")
         con.execute("INSERT INTO user_profiles(id,user_id,display_name,avatar,color,bio,photo_url,created_at) VALUES(?,?,?,?,?,?,?,?)",
                     (pid, user_id, disp, avatar, color, bio, photo_url, now))
-        con.commit()
-        con.close()
     return list_profiles(user_id)
 
 
 def switch_profile(user_id, profile_id):
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         row = con.execute("SELECT * FROM user_profiles WHERE id=? AND user_id=?",
                           (profile_id, user_id)).fetchone()
         if not row:
-            con.close()
             raise ValueError("پروفایل نامعتبر است")
         con.execute("UPDATE users SET active_profile_id=? WHERE id=?", (profile_id, user_id))
         con.execute("UPDATE users SET display_name=?, avatar=?, color=?, bio=?, photo_url=? WHERE id=?",
                     (row["display_name"], row["avatar"], row["color"], row["bio"], row["photo_url"], user_id))
-        con.commit()
-        con.close()
     return user_by_id(user_id)
 
 
 def delete_profile(user_id, profile_id):
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         rows = con.execute("SELECT * FROM user_profiles WHERE user_id=? ORDER BY created_at ASC",
                            (user_id,)).fetchall()
         if len(rows) <= 1:
-            con.close()
             raise ValueError("حداقل یک پروفایل باید باقی بماند")
         target = next((r for r in rows if r["id"] == profile_id), None)
         if not target:
-            con.close()
             raise ValueError("پروفایل نامعتبر است")
         active_row = con.execute("SELECT active_profile_id FROM users WHERE id=?", (user_id,)).fetchone()
         is_active = active_row["active_profile_id"] == profile_id
@@ -290,20 +262,15 @@ def delete_profile(user_id, profile_id):
                 con.execute("UPDATE users SET active_profile_id=? WHERE id=?", (remaining["id"], user_id))
                 con.execute("UPDATE users SET display_name=?, avatar=?, color=?, bio=?, photo_url=? WHERE id=?",
                             (remaining["display_name"], remaining["avatar"], remaining["color"], remaining["bio"], remaining["photo_url"], user_id))
-        con.commit()
-        con.close()
     return user_by_id(user_id)
 
 
 def create_session(user_id, device=""):
     token = new_token()
     now = time.time()
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("INSERT INTO sessions(token_hash,user_id,device,created_at,expires_at) VALUES(?,?,?,?,?)",
                     (token_hash(token), user_id, str(device)[:120], now, now + SESSION_TTL))
-        con.commit()
-        con.close()
     return token
 
 
@@ -326,11 +293,8 @@ def session_user(token):
 def delete_session(token):
     if not token:
         return
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash(token),))
-        con.commit()
-        con.close()
 
 
 def list_sessions(user_id):
@@ -351,25 +315,19 @@ def change_password(user_id, current, new, keep_token=None):
         raise ValueError("رمز فعلی اشتباه است")
     if len(new or "") < 8:
         raise ValueError("رمز جدید باید حداقل ۸ کاراکتر باشد")
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(new), user_id))
         if keep_token:
             con.execute("DELETE FROM sessions WHERE user_id=? AND token_hash!=?",
                         (user_id, token_hash(keep_token)))
         else:
             con.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
-        con.commit()
-        con.close()
 
 
 def delete_all_sessions(user_id, keep_token=None):
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         if keep_token:
             con.execute("DELETE FROM sessions WHERE user_id=? AND token_hash!=?",
                         (user_id, token_hash(keep_token)))
         else:
             con.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
-        con.commit()
-        con.close()

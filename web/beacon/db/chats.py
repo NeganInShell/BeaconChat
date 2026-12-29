@@ -4,7 +4,7 @@ import time
 
 from ..config import GLOBAL_CHAT
 from ..state import uid
-from .core import connect, write_lock
+from .core import connect, write_con
 
 
 def get_chat(chat_id):
@@ -58,20 +58,14 @@ def is_blocked(a, b):
 def block_user(blocker_id, blocked_id):
     if blocker_id == blocked_id:
         return
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("INSERT OR IGNORE INTO blocks(blocker_id,blocked_id) VALUES(?,?)",
                     (blocker_id, blocked_id))
-        con.commit()
-        con.close()
 
 
 def unblock_user(blocker_id, blocked_id):
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?", (blocker_id, blocked_id))
-        con.commit()
-        con.close()
 
 
 def blocked_users(user_id):
@@ -150,15 +144,12 @@ def open_dm(a, b, profiles):
         return row["id"]
     cid = "dm:" + uid()[:12]
     now = time.time()
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("INSERT OR IGNORE INTO chats(id,type,name,dm_key,created_at) VALUES(?,?,?,?,?)",
                     (cid, "dm", profiles[b]["display_name"], dm_key, now))
         for user_id in (a, b):
             con.execute("INSERT OR IGNORE INTO chat_members(chat_id,user_id,role,joined_at) "
                         "VALUES(?,?,'member',?)", (cid, user_id, now))
-        con.commit()
-        con.close()
     return cid
 
 
@@ -167,8 +158,7 @@ def create_group(owner_id, name, member_ids, profiles):
     cid = "grp:" + uid()[:12]
     now = time.time()
     valid = [m for m in dict.fromkeys(member_ids) if m != owner_id and m in profiles and not is_blocked(owner_id, m)]
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("INSERT INTO chats(id,type,name,owner_id,created_at) VALUES(?,'group',?,?,?)",
                     (cid, name, owner_id, now))
         con.execute("INSERT INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,'owner',?)",
@@ -176,8 +166,6 @@ def create_group(owner_id, name, member_ids, profiles):
         for user_id in valid[:50]:
             con.execute("INSERT INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,'member',?)",
                         (cid, user_id, now))
-        con.commit()
-        con.close()
     return cid
 
 
@@ -185,14 +173,11 @@ def create_channel(owner_id, name, profiles):
     name = (name or "کانال").strip()[:40] or "کانال"
     cid = "chan:" + uid()[:12]
     now = time.time()
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("INSERT INTO chats(id,type,name,owner_id,created_at) VALUES(?,'channel',?,?,?)",
                     (cid, name, owner_id, now))
         con.execute("INSERT INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,'owner',?)",
                     (cid, owner_id, now))
-        con.commit()
-        con.close()
     return cid
 
 
@@ -202,12 +187,9 @@ def subscribe_channel(chat_id, user_id):
         raise ValueError("این گفتگو کانال نیست")
     if member_role(chat_id, user_id):
         return False
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("INSERT INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,'member',?)",
                     (chat_id, user_id, time.time()))
-        con.commit()
-        con.close()
     return True
 
 
@@ -219,13 +201,10 @@ def unsubscribe_channel(chat_id, user_id):
     if not role:
         return {"removed": False, "deleted_channel": False}
     deleted_channel = role == "owner"
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("DELETE FROM chat_members WHERE chat_id=? AND user_id=?", (chat_id, user_id))
         if deleted_channel:
             con.execute("DELETE FROM chats WHERE id=?", (chat_id,))
-        con.commit()
-        con.close()
     return {"removed": True, "deleted_channel": deleted_channel}
 
 
@@ -259,12 +238,9 @@ def add_member(chat_id, actor_id, target_id, profiles):
         raise ValueError("مجوز اضافه‌کردن عضو را نداری")
     if target_id not in profiles or member_role(chat_id, target_id) or is_blocked(actor_id, target_id):
         raise ValueError("نمی‌توان این کاربر را اضافه کرد")
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("INSERT INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,'member',?)",
                     (chat_id, target_id, time.time()))
-        con.commit()
-        con.close()
     return profiles[target_id]["display_name"]
 
 
@@ -278,8 +254,7 @@ def leave_or_remove(chat_id, actor_id, target_id=None):
     role = member_role(chat_id, target)
     if not role:
         return None
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("DELETE FROM chat_members WHERE chat_id=? AND user_id=?", (chat_id, target))
         if role == "owner":
             nxt = con.execute("SELECT user_id FROM chat_members WHERE chat_id=? ORDER BY "
@@ -291,8 +266,6 @@ def leave_or_remove(chat_id, actor_id, target_id=None):
                             (chat_id, nxt["user_id"]))
             else:
                 con.execute("DELETE FROM chats WHERE id=?", (chat_id,))
-        con.commit()
-        con.close()
     return target
 
 
@@ -312,12 +285,9 @@ def set_group_admin(chat_id, actor_id, target_id, make_admin):
         return False
     if not make_admin and role != "admin":
         raise ValueError("این کاربر ادمین نیست")
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("UPDATE chat_members SET role=? WHERE chat_id=? AND user_id=?",
                     ("admin" if make_admin else "member", chat_id, target_id))
-        con.commit()
-        con.close()
     return True
 
 
@@ -346,12 +316,9 @@ def group_members(chat_id, profiles):
 
 
 def set_read(chat_id, user_id, up_to):
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("UPDATE chat_members SET last_read_at=MAX(last_read_at,?) "
                     "WHERE chat_id=? AND user_id=?", (float(up_to or time.time()), chat_id, user_id))
-        con.commit()
-        con.close()
 
 
 def set_flags(chat_id, user_id, pinned=None, muted=None):
@@ -362,9 +329,6 @@ def set_flags(chat_id, user_id, pinned=None, muted=None):
         updates.append("muted=?"); args.append(1 if muted else 0)
     if not updates:
         return
-    with write_lock:
-        con = connect()
+    with write_con() as con:
         con.execute("UPDATE chat_members SET " + ",".join(updates) + " WHERE chat_id=? AND user_id=?",
                     [*args, chat_id, user_id])
-        con.commit()
-        con.close()

@@ -1,9 +1,11 @@
 """Message send/edit/delete/reaction/read/typing and paginated history."""
 
+import asyncio
+
 from ..db import messages as db_msg
 from ..db import users as db_users
 from ..db.chats import can_write, chat_member_ids, is_blocked, set_read
-from ..delivery import push_chat_lists, send_obj, send_to_chat
+from ..delivery import push_chat_lists, send_obj, send_to_chat, send_to_user
 
 
 def _profiles():
@@ -26,11 +28,32 @@ def _check_dm_block(chat_id, sender_id):
 def _clean_media(media):
     if not isinstance(media, dict):
         return None
+    kind = media.get("kind")
+    if kind == "sticker":
+        emoji = str(media.get("emoji") or "").strip()
+        if not emoji or len(emoji) > 8:
+            raise ValueError("استیکر نامعتبر است")
+        return {"kind": "sticker", "emoji": emoji, "name": "استیکر", "size": 0}
+    if kind == "location":
+        raw_lat = media.get("lat")
+        raw_lng = media.get("lng")
+        try:
+            lat = float(raw_lat) if raw_lat is not None else None
+            lng = float(raw_lng) if raw_lng is not None else None
+        except (TypeError, ValueError):
+            lat = None
+            lng = None
+        if lat is None or lng is None:
+            raise ValueError("موقعیت نامعتبر است")
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+            raise ValueError("موقعیت نامعتبر است")
+        name = str(media.get("name") or "").strip()[:120]
+        return {"kind": "location", "lat": lat, "lng": lng, "name": name, "size": 0}
     url = str(media.get("url") or "")
     if not url.startswith("/uploads/") or ".." in url:
         raise ValueError("پیوست نامعتبر است")
     return {
-        "kind": media.get("kind") if media.get("kind") in ("image", "video", "audio", "file") else "file",
+        "kind": kind if kind in ("image", "video", "audio", "file") else "file",
         "url": url, "name": str(media.get("name") or "فایل")[:120],
         "size": int(media.get("size") or 0),
     }
@@ -52,6 +75,10 @@ async def handle_history(ws, user, msg):
 
 async def handle_search(ws, user, msg):
     chat_id = msg.get("chat_id")
+    if chat_id == "global":
+        items = db_msg.global_search(user["id"], msg.get("query"), msg.get("limit"), _profiles())
+        await send_obj(ws, {"type": "search", "chat_id": "global", "messages": items})
+        return
     if chat_id == "saved":
         items = db_msg.saved_search(user["id"], msg.get("query"), msg.get("limit"), _profiles())
         await send_obj(ws, {"type": "search", "chat_id": "saved", "messages": items})
@@ -96,6 +123,27 @@ async def handle_unsave(ws, user, msg):
     db_msg.unsave_message(user["id"], msg.get("id"))
     await send_obj(ws, {"type": "saved", "chat_id": chat_id, "id": msg.get("id"), "saved": False})
     await push_chat_lists([user["id"]], _profiles())
+
+
+async def handle_poll(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    _check_dm_block(chat_id, user["id"])
+    m = db_msg.add_poll(chat_id, user["id"], msg.get("question"), msg.get("options"), _profiles())
+    await send_to_chat(chat_id, {"type": "message", **m})
+    await push_chat_lists(chat_member_ids(chat_id), _profiles())
+
+
+async def handle_poll_vote(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    db_msg.vote_poll(chat_id, msg.get("id"), user["id"], msg.get("option"), _profiles())
+    members = await asyncio.to_thread(chat_member_ids, chat_id)
+    profiles = _profiles()
+    row = db_msg.get_message(msg.get("id"))
+    for uid in members:
+        m = db_msg.row_to_message(row, profiles, user_id=uid)
+        await send_to_user(uid, {"type": "poll", "message": m})
 
 
 async def handle_message(ws, user, msg):

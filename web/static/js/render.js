@@ -3,6 +3,8 @@
 import { el } from "./constants.js";
 import { state, esc, toPersianNum, initials, scrollDown, displayName, msgPreview, persianDateKey, lastSeenLabel, renderAvatar } from "./state.js";
 import { send } from "./connection.js";
+import { openStoryAddModal } from "./modals.js";
+import { startCall } from "./call.js";
 import { buildMessageNode, buildDateSeparator, addSystemNode } from "./message_view.js";
 
 export function renderMe() {
@@ -28,7 +30,13 @@ export function renderUsers() {
     const name = document.createElement("span"); name.className = "u-name";
     name.textContent = u.display_name || "؟";
     const dot = document.createElement("span"); dot.className = "live-dot";
-    li.append(av, name, dot);
+    const callAudio = document.createElement("button"); callAudio.className = "u-call-btn";
+    callAudio.textContent = "📞"; callAudio.title = "تماس صوتی";
+    callAudio.onclick = (e) => { e.stopPropagation(); startCall(u.id, "audio"); };
+    const callVideo = document.createElement("button"); callVideo.className = "u-call-btn";
+    callVideo.textContent = "🎥"; callVideo.title = "تماس تصویری";
+    callVideo.onclick = (e) => { e.stopPropagation(); startCall(u.id, "video"); };
+    li.append(av, name, dot, callAudio, callVideo);
     li.onclick = () => openDM(u.username);
     list.appendChild(li);
   });
@@ -117,6 +125,17 @@ export function renderPinned() {
   el.pinnedUnpin.classList.toggle("hidden", !canUnpin);
 }
 
+function highlightPending() {
+  const id = state.pendingHighlight;
+  if (!id) return;
+  const node = el.messages.querySelector(`[data-id="${id}"]`);
+  if (!node) return;
+  state.pendingHighlight = null;
+  node.scrollIntoView({ block: "center", behavior: "smooth" });
+  node.classList.add("flash");
+  setTimeout(() => node.classList.remove("flash"), 1600);
+}
+
 export function renderMessages() {
   const box = el.messages; box.innerHTML = "";
   const items = state.messages[state.active] || [];
@@ -128,6 +147,7 @@ export function renderMessages() {
   });
   el.loadOlder.classList.toggle("hidden", !state.hasMore[state.active]);
   scrollDown(true);
+  highlightPending();
 }
 
 export function appendMessage(m) {
@@ -163,6 +183,7 @@ export function appendHistory(chat_id, messages) {
     list.unshift(...fresh);
     el.messages.scrollTop = el.messages.scrollHeight - oldHeight;
     el.loadOlder.classList.toggle("hidden", !state.hasMore[chat_id]);
+    highlightPending();
   } else list.unshift(...fresh);
 }
 
@@ -207,3 +228,29 @@ export function openDM(username) {
 }
 
 export { addSystemNode };
+
+export function renderStories() {
+  const bar = el.storiesBar; bar.innerHTML = "";
+  const add = document.createElement("button");
+  add.className = "story-add";
+  add.title = "استوری جدید";
+  add.innerHTML = '<span class="story-add-av">＋</span><span class="story-name">استوری</span>';
+  add.onclick = openStoryAddModal;
+  bar.appendChild(add);
+  state.stories.forEach((s) => {
+    const item = document.createElement("button");
+    item.className = "story-item" + (s.user_id === state.me?.id ? " mine" : "");
+    const av = document.createElement("span"); av.className = "story-avatar-ring";
+    if (s.photo_url && /^\/uploads\/[^\/]+$/.test(s.photo_url)) {
+      const img = document.createElement("img"); img.src = s.photo_url; img.alt = ""; img.loading = "lazy";
+      av.appendChild(img);
+    } else {
+      av.textContent = s.avatar || "👤";
+    }
+    const name = document.createElement("span"); name.className = "story-name";
+    name.textContent = s.user_id === state.me?.id ? "شما" : s.display_name;
+    item.append(av, name);
+    item.onclick = () => send({ type: "story-view", id: s.id });
+    bar.appendChild(item);
+  });
+}

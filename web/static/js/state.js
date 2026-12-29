@@ -14,7 +14,7 @@ export const state = {
   reconnect: null, closedByUser: false,
   lastSentTyping: false, typingTimer: null,
   selAvatar: "🦊", selColor: "#7c5cff", selPhotoUrl: "",
-  myProfiles: [], activeProfileId: null,
+  myProfiles: [], activeProfileId: null, stories: [],
   groupMembers: new Set(),
   channels: [],              // channel discovery list
   groupMembersCache: {},     // chat_id -> member list
@@ -24,6 +24,7 @@ export const state = {
   forwardMsg: null,              // message being forwarded
   forwardTarget: null,           // chat id chosen in forward modal
   pinned: {},                   // chat_id -> pinned message object (or null)
+  pendingHighlight: null,       // message id to scroll to after history loads
 };
 
 export const esc = (s) => (s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -58,8 +59,9 @@ export function clearRuntime() {
   state.chats = {}; state.messages = {}; state.hasMore = {}; state.nextBefore = {};
   state.typing = {}; state.readMarks = {}; state.replyTo = null; state.active = "global";
   state.blocked = new Set(); state.saved = new Set(); state.forwardMsg = null; state.forwardTarget = null; state.pinned = {};
+  state.pendingHighlight = null;
   state.myProfiles = []; state.activeProfileId = null; state.channels = []; state.groupMembersCache = {};
-  state.selPhotoUrl = "";
+  state.selPhotoUrl = ""; state.stories = [];
 }
 export const displayName = (id) => state.profiles[id]?.display_name || "کاربر";
 export const lastSeenLabel = (ts) => {
@@ -70,7 +72,7 @@ export const lastSeenLabel = (ts) => {
   if (diff < 86400) return toPersianNum(Math.floor(diff / 3600)) + " ساعت پیش";
   return persianDate(ts);
 };
-export const msgPreview = (m) => m?.text || (m?.media ? (m.media.kind === "image" ? "🖼️ " : m.media.kind === "video" ? "🎬 " : m.media.kind === "audio" ? "🎵 " : "📎 ") + (m.media.name || "فایل") : "");
+export const msgPreview = (m) => m?.text || (m?.media ? (m.media.kind === "poll" ? "📊 " + (m.media.question || "نظرسنجی") : (m.media.kind === "sticker" ? "🎭 " + (m.media.emoji || "استیکر") : (m.media.kind === "location" ? "📍 موقعیت" : (m.media.kind === "image" ? "🖼️ " : m.media.kind === "video" ? "🎬 " : m.media.kind === "audio" ? "🎵 " : "📎 ") + (m.media.name || "فایل")))) : "");
 
 export function renderAvatar(node, person, fallback = "👤") {
   const url = person?.photo_url || "";

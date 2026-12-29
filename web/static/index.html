@@ -6,7 +6,7 @@
   <title>BEACON CHAT</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#07070f" />
+  <meta name="theme-color" content="#0e1621" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -18,12 +18,6 @@
   <link rel="stylesheet" href="/static/css/overlays.css" />
 </head>
 <body>
-  <div class="bg">
-    <span class="orb o1"></span><span class="orb o2"></span>
-    <span class="orb o3"></span><span class="orb o4"></span>
-    <div class="grid-overlay"></div>
-  </div>
-
   <!-- Login -->
   <div id="login" class="login">
     <div class="login-card glass">
@@ -58,6 +52,12 @@
         <button id="closeSide" class="icon-btn mobile-only" title="بستن">✕</button>
       </div>
 
+      <div class="search-bar">
+        <span>🔍</span>
+        <input id="globalSearch" maxlength="120" placeholder="جستجو در همه پیام‌ها..." autocomplete="off" />
+      </div>
+      <div id="globalSearchResults" class="global-search-results hidden"></div>
+
       <div class="me-card">
         <div class="me-avatar" id="meAvatar">👤</div>
         <div class="me-meta">
@@ -66,6 +66,8 @@
         </div>
         <button id="editProfile" class="icon-btn" title="ویرایش پروفایل">✎</button>
       </div>
+
+      <div id="storiesBar" class="stories-bar"></div>
 
       <div class="section-title">
         <span>گفتگوها</span>
@@ -134,6 +136,9 @@
         </div>
         <div class="composer-row">
           <button id="attachBtn" class="icon-btn" title="پیوست">📎</button>
+          <button id="pollBtn" class="icon-btn" title="نظرسنجی">📊</button>
+          <button id="stickerBtn" class="icon-btn" title="استیکر">🎭</button>
+          <button id="locationBtn" class="icon-btn" title="موقعیت">📍</button>
           <input id="fileInput" type="file" class="hidden" multiple />
           <input id="msgInput" placeholder="یه چیزی بنویس..." autocomplete="off" disabled />
           <button id="voiceBtn" class="icon-btn" title="صوتی">🎤</button>
@@ -164,6 +169,71 @@
       <div class="modal-actions">
         <button id="forwardSend" class="btn-primary">فوروارد</button>
         <button id="forwardCancel" class="btn-ghost">انصراف</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pollModal" class="modal hidden">
+    <div class="modal-card glass">
+      <h3>نظرسنجی جدید</h3>
+      <div class="field"><input id="pollQuestion" maxlength="300" placeholder="سوال نظرسنجی..." autocomplete="off" /></div>
+      <div id="pollOptions" class="poll-options"></div>
+      <button id="pollAddOption" class="btn-ghost wide">＋ گزینه اضافه کن</button>
+      <div class="modal-actions">
+        <button id="pollSubmit" class="btn-primary">انتشار</button>
+        <button id="pollCancel" class="btn-ghost">انصراف</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="stickerModal" class="modal hidden">
+    <div class="modal-card glass">
+      <h3>استیکر</h3>
+      <div id="stickerGrid" class="sticker-grid"></div>
+      <div class="modal-actions">
+        <button id="stickerCancel" class="btn-ghost">بستن</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="storyViewer" class="story-viewer hidden">
+    <button id="storyClose" class="story-close" title="بستن">✕</button>
+    <div id="storyTop" class="story-top">
+      <div id="storyAvatar" class="story-avatar">👤</div>
+      <div class="story-meta">
+        <div id="storyName" class="story-name"></div>
+        <div id="storyTime" class="story-time"></div>
+      </div>
+    </div>
+    <div id="storyBody" class="story-body"></div>
+    <div id="storyFooter" class="story-footer"></div>
+  </div>
+
+  <div id="storyAddModal" class="modal hidden">
+    <div class="modal-card glass">
+      <h3>استوری جدید</h3>
+      <div class="field"><textarea id="storyText" maxlength="1000" rows="4" placeholder="متن استوری..." autocomplete="off"></textarea></div>
+      <div class="field"><input id="storyFile" type="file" accept="image/*" /></div>
+      <div class="modal-actions">
+        <button id="storySubmit" class="btn-primary">انتشار</button>
+        <button id="storyCancel" class="btn-ghost">انصراف</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="callOverlay" class="call-overlay hidden">
+    <div class="call-card">
+      <video id="callRemoteVideo" autoplay playsinline class="call-remote hidden"></video>
+      <div id="callAvatar" class="call-avatar">👤</div>
+      <div id="callName" class="call-name"></div>
+      <div id="callKind" class="call-kind"></div>
+      <div id="callStatus" class="call-status"></div>
+      <video id="callLocalVideo" autoplay playsinline muted class="call-local hidden"></video>
+      <div class="call-buttons">
+        <button id="callAcceptBtn" class="call-btn accept hidden" title="قبول">📞</button>
+        <button id="callDeclineBtn" class="call-btn decline" title="رد">✕</button>
+        <button id="callMuteBtn" class="call-btn mute hidden" title="بی‌صدا کردن">🔇</button>
+        <button id="callEndBtn" class="call-btn end" title="پایان تماس">✕</button>
       </div>
     </div>
   </div>

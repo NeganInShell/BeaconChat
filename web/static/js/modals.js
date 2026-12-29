@@ -438,3 +438,179 @@ function toggleMemberAdmin(m) {
   // Refresh the member list after the change propagates.
   send({ type: "group-members", chat_id: state.active });
 }
+
+// ---- global search (across all chats) ----
+
+export function onGlobalSearchInput(raw) {
+  const query = (raw || "").trim();
+  if (!query) { hideGlobalSearchResults(); return; }
+  send({ type: "search", chat_id: "global", query, limit: 20 });
+}
+
+export function hideGlobalSearchResults() {
+  el.globalSearchResults.classList.add("hidden");
+  el.globalSearchResults.innerHTML = "";
+}
+
+export function renderGlobalResults(messages) {
+  const box = el.globalSearchResults;
+  box.innerHTML = "";
+  if (!messages.length) {
+    box.innerHTML = '<div class="gsr-item">چیزی پیدا نشد</div>';
+    box.classList.remove("hidden");
+    return;
+  }
+  messages.forEach((m) => {
+    const chat = state.chats[m.chat_id];
+    const chatName = chat ? (chat.type === "dm" ? (state.profiles[chat.other]?.display_name || "گفتگو") : (chat.name || "پارتی چت")) : "گفتگو";
+    const li = document.createElement("div"); li.className = "gsr-item";
+    const chatEl = document.createElement("div"); chatEl.className = "gsr-chat";
+    chatEl.textContent = chatName;
+    const textEl = document.createElement("div"); textEl.className = "gsr-text";
+    textEl.textContent = (m.text || (m.media ? "📎 پیوست" : "")).slice(0, 90);
+    const timeEl = document.createElement("div"); timeEl.className = "gsr-time";
+    timeEl.textContent = timeOf(m.created_at);
+    li.append(chatEl, textEl, timeEl);
+    li.onclick = () => {
+      hideGlobalSearchResults();
+      el.globalSearch.value = "";
+      state.pendingHighlight = m.id;
+      openRoom(m.chat_id);
+    };
+    box.appendChild(li);
+  });
+  box.classList.remove("hidden");
+}
+
+// ---- poll modal ----
+function makeOptionRow() {
+  const row = document.createElement("div"); row.className = "poll-option-row";
+  const input = document.createElement("input");
+  input.className = "poll-option-input";
+  input.maxLength = 150;
+  input.autocomplete = "off";
+  const rm = document.createElement("button");
+  rm.className = "poll-option-remove";
+  rm.textContent = "✕";
+  rm.title = "حذف گزینه";
+  rm.onclick = () => row.remove();
+  row.append(input, rm);
+  return row;
+}
+
+export function openPollModal() {
+  if (!state.active || !state.chats[state.active]) return;
+  el.pollQuestion.value = "";
+  el.pollOptions.innerHTML = "";
+  el.pollOptions.append(makeOptionRow(), makeOptionRow());
+  el.pollOptions.querySelectorAll(".poll-option-input").forEach((i, idx) => { i.placeholder = `گزینه ${idx + 1}`; });
+  el.pollOptions.querySelectorAll(".poll-option-remove").forEach((b) => b.remove());
+  el.pollModal.classList.remove("hidden");
+  el.pollQuestion.focus();
+}
+
+export function addPollOption() {
+  if (el.pollOptions.children.length >= 10) { toast("حداکثر ۱۰ گزینه"); return; }
+  el.pollOptions.appendChild(makeOptionRow());
+  const last = el.pollOptions.querySelectorAll(".poll-option-input").item(-1);
+  last?.focus();
+}
+
+export function submitPoll() {
+  const question = el.pollQuestion.value.trim();
+  const options = [...el.pollOptions.querySelectorAll(".poll-option-input")].map((i) => i.value.trim()).filter(Boolean);
+  if (!question) { toast("سوال نظرسنجی را بنویسید"); return; }
+  if (options.length < 2) { toast("حداقل دو گزینه لازم است"); return; }
+  send({ type: "poll", chat_id: state.active, question, options });
+  el.pollModal.classList.add("hidden");
+}
+
+// ---- sticker modal ----
+export const STICKERS = ["😀","😂","😍","🥰","😎","🤔","😴","😡","🥳","😢","😭","👍","👎","🙏","👏","🔥","❤️","💔","⭐","🎉","🎈","🌹","☕","🍕","🍔","🚀","💡","👀","🤝","✌️"];
+
+export function openStickerModal() {
+  if (!state.active || !state.chats[state.active]) return;
+  const grid = el.stickerGrid;
+  grid.innerHTML = "";
+  STICKERS.forEach((emoji) => {
+    const b = document.createElement("button");
+    b.className = "sticker-btn";
+    b.textContent = emoji;
+    b.title = emoji;
+    b.onclick = () => {
+      send({ type: "message", chat_id: state.active, text: "", media: { kind: "sticker", emoji } });
+      el.stickerModal.classList.add("hidden");
+    };
+    grid.appendChild(b);
+  });
+  el.stickerModal.classList.remove("hidden");
+}
+
+// ---- stories ----
+function remainingTimeLabel(expiresAt) {
+  const diff = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
+  const h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60);
+  if (h > 0) return `${toPersianNum(h)} ساعت ${toPersianNum(m)} دقیقه باقی`;
+  return `${toPersianNum(m)} دقیقه باقی`;
+}
+
+export function openStoryViewer(story) {
+  if (!story) return;
+  renderAvatar(el.storyAvatar, story, "👤");
+  el.storyName.textContent = story.user_id === state.me?.id ? "شما" : story.display_name;
+  el.storyTime.textContent = remainingTimeLabel(story.expires_at);
+  el.storyBody.innerHTML = "";
+  if (story.media && story.media.kind === "image") {
+    const img = document.createElement("img");
+    img.src = story.media.url; img.alt = ""; img.className = "story-image";
+    el.storyBody.appendChild(img);
+    if (story.text) {
+      const t = document.createElement("div"); t.className = "story-text"; t.textContent = story.text;
+      el.storyBody.appendChild(t);
+    }
+  } else {
+    const t = document.createElement("div"); t.className = "story-text"; t.textContent = story.text || "";
+    el.storyBody.appendChild(t);
+  }
+  el.storyFooter.innerHTML = "";
+  if (story.user_id === state.me?.id) {
+    const del = document.createElement("button");
+    del.className = "btn-ghost story-delete";
+    del.textContent = "حذف استوری";
+    del.onclick = () => { send({ type: "story-delete", id: story.id }); el.storyViewer.classList.add("hidden"); };
+    el.storyFooter.appendChild(del);
+  }
+  el.storyViewer.classList.remove("hidden");
+}
+
+export function closeStoryViewer() {
+  el.storyViewer.classList.add("hidden");
+}
+
+export function openStoryAddModal() {
+  el.storyText.value = "";
+  el.storyFile.value = "";
+  el.storyAddModal.classList.remove("hidden");
+  el.storyText.focus();
+}
+
+export async function submitStory() {
+  const text = el.storyText.value.trim();
+  const file = el.storyFile.files?.[0] || null;
+  if (!text && !file) { toast("متن یا تصویر استوری را وارد کنید"); return; }
+  el.storySubmit.disabled = true;
+  try {
+    let media = null;
+    if (file) {
+      const res = await uploadFile(file);
+      if (res.kind !== "image") { toast("فقط تصویر مجاز است"); return; }
+      media = { kind: "image", url: res.url, name: res.name, size: res.size };
+    }
+    send({ type: "story-create", text, media });
+    el.storyAddModal.classList.add("hidden");
+  } catch (err) {
+    toast(err.message || "خطا");
+  } finally {
+    el.storySubmit.disabled = false;
+  }
+}

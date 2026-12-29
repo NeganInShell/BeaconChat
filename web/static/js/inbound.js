@@ -7,10 +7,12 @@ import { enterApp, send } from "./connection.js";
 import { requestNotify, maybeNotify } from "./notifications.js";
 import {
   renderMe, renderUsers, renderChats, renderHeader, renderMessages,
-  renderPinned, renderTyping, appendMessage, appendHistory, openRoom,
+  renderPinned, renderTyping, appendMessage, appendHistory, openRoom, renderStories,
 } from "./render.js";
+import { openStoryViewer } from "./modals.js";
+import { handleCallOffer, handleCallAnswer, handleCallIce, handleCallEnd, handleCallCancel, onUserLeft as onCallTargetLeft } from "./call.js";
 import { updateMessageNode, removeMessageNode, addSystemNode } from "./message_view.js";
-import { renderSearchResults, renderProfileListView, renderChannelList, renderGroupMembers } from "./modals.js";
+import { renderSearchResults, renderGlobalResults, renderProfileListView, renderChannelList, renderGroupMembers } from "./modals.js";
 
 export function handle(m) {
   switch (m.type) {
@@ -21,6 +23,7 @@ export function handle(m) {
     case "edited": return onEdited(m);
     case "deleted": return onDeleted(m);
     case "reaction": return onReaction(m);
+    case "poll": return onPoll(m);
     case "read": return onRead(m);
     case "typing": return onTyping(m);
     case "search": return onSearch(m);
@@ -34,9 +37,25 @@ export function handle(m) {
     case "channel_list": return onChannelList(m);
     case "group_members": return onGroupMembers(m);
     case "blocked": return onBlocked(m);
+    case "stories": return onStories(m);
+    case "call-offer": return handleCallOffer(m);
+    case "call-answer": return handleCallAnswer(m);
+    case "call-ice": return handleCallIce(m);
+    case "call-end": return handleCallEnd(m);
+    case "call-cancel": return handleCallCancel(m);
+    case "story-view": return onStoryView(m);
     case "system": return onSystem(m);
     case "error": return toast(m.text || "خطا");
   }
+}
+
+function onStories(m) {
+  state.stories = m.stories || [];
+  renderStories();
+}
+
+function onStoryView(m) {
+  openStoryViewer(m.story);
 }
 
 function onWelcome(m) {
@@ -52,6 +71,7 @@ function onWelcome(m) {
   openRoom(state.active);
   toast("متصل شدی ⚡"); requestNotify();
   el.sendBtn.disabled = el.msgInput.disabled = false;
+  send({ type: "stories-list" });
 }
 
 function onChatList(chats) {
@@ -79,6 +99,22 @@ function onMessage(m) {
   const t = state.typing[m.chat_id];
   if (t && delete t[m.sender]) renderTyping();
   if (m.chat_id === state.active) send({ type: "read", chat_id: m.chat_id, up_to: m.created_at + 0.001 });
+}
+
+function onPoll(m) {
+  const msg = m.message;
+  if (!msg) return;
+  const existing = findMsg(msg.chat_id, msg.id);
+  if (existing) Object.assign(existing, msg);
+  else {
+    const list = state.messages[msg.chat_id] || (state.messages[msg.chat_id] = []);
+    list.push(msg);
+  }
+  if (msg.chat_id === state.active) updateMessageNode(msg);
+  if (state.chats[msg.chat_id]) {
+    state.chats[msg.chat_id].preview = msgPreview(msg);
+    renderChats();
+  }
 }
 
 function findMsg(chat_id, id) {
@@ -125,7 +161,8 @@ function onTyping(m) {
 }
 
 function onSearch(m) {
-  renderSearchResults(m.messages || []);
+  if (m.chat_id === "global") renderGlobalResults(m.messages || []);
+  else renderSearchResults(m.messages || []);
 }
 
 function onSaved(m) {
@@ -152,6 +189,7 @@ function onPinnedMessage(m) {
 
 function onUserLeft(m) {
   if (m.user && m.user.id) state.profiles[m.user.id] = m.user;
+  onCallTargetLeft(m.user_id);
   (m.users || []).forEach((u) => { state.profiles[u.id] = u; });
   state.online = new Set((m.users || []).map((u) => u.id));
   renderUsers(); renderHeader();

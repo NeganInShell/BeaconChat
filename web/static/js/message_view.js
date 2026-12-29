@@ -12,6 +12,33 @@ const safeColor = (c, fallback = "#7c5cff") =>
 
 function buildMedia(media) {
   const wrap = document.createElement("div");
+  if (media.kind === "sticker") {
+    const a = document.createElement("div"); a.className = "sticker-media";
+    a.textContent = media.emoji || "😀";
+    wrap.appendChild(a);
+    return wrap;
+  }
+  if (media.kind === "location") {
+    const card = document.createElement("div"); card.className = "location-card";
+    const ic = document.createElement("div"); ic.className = "location-ic"; ic.textContent = "📍";
+    const meta = document.createElement("div"); meta.className = "location-meta";
+    const coords = document.createElement("div"); coords.className = "location-coords";
+    coords.textContent = `${Number(media.lat).toFixed(5)}، ${Number(media.lng).toFixed(5)}`;
+    meta.appendChild(coords);
+    if (media.name) {
+      const nm = document.createElement("div"); nm.className = "location-name";
+      nm.textContent = media.name; meta.appendChild(nm);
+    }
+    const cp = document.createElement("button"); cp.className = "location-copy";
+    cp.textContent = "کپی آدرس";
+    cp.onclick = () => {
+      const text = `${media.lat}, ${media.lng}`;
+      navigator.clipboard?.writeText(text).then(() => toast("آدرس کپی شد")).catch(() => toast("کپی نشد"));
+    };
+    card.append(ic, meta, cp);
+    wrap.appendChild(card);
+    return wrap;
+  }
   if (media.kind === "image") {
     const a = document.createElement("div"); a.className = "media";
     const img = document.createElement("img"); img.src = media.url; img.loading = "lazy";
@@ -30,6 +57,39 @@ function buildMedia(media) {
     wrap.appendChild(a);
   }
   return wrap;
+}
+
+function buildPoll(m) {
+  const poll = m.poll;
+  const box = document.createElement("div"); box.className = "poll";
+  const q = document.createElement("div"); q.className = "poll-question";
+  q.textContent = poll.question || "نظرسنجی";
+  box.appendChild(q);
+  const total = poll.total || 0;
+  poll.options.forEach((opt, idx) => {
+    const count = poll.counts?.[idx] || 0;
+    const pct = total ? Math.round((count / total) * 100) : 0;
+    const row = document.createElement("button");
+    row.className = "poll-option" + (poll.my_vote === idx ? " my" : "");
+    const fill = document.createElement("span"); fill.className = "poll-fill";
+    fill.style.width = pct + "%";
+    const label = document.createElement("span"); label.className = "poll-label";
+    label.textContent = opt;
+    const meta = document.createElement("span"); meta.className = "poll-meta";
+    meta.textContent = total ? `${count} رأی · ${pct}%` : "رأی نداده است";
+    row.append(fill, label, meta);
+    if (poll.my_vote === idx) {
+      const check = document.createElement("span"); check.className = "poll-check";
+      check.textContent = "✓";
+      row.appendChild(check);
+    }
+    row.onclick = () => send({ type: "poll-vote", chat_id: m.chat_id, id: m.id, option: idx });
+    box.appendChild(row);
+  });
+  const hint = document.createElement("div"); hint.className = "poll-hint";
+  hint.textContent = total ? `${total} رأی` : "هنوز کسی رأی نداده است";
+  box.appendChild(hint);
+  return box;
 }
 
 function buildReply(m) {
@@ -142,9 +202,12 @@ export function buildMessageNode(m) {
     bubble.appendChild(nm);
   }
   if (m.reply_to) bubble.appendChild(buildReply(m));
-  const body = document.createElement("div"); body.className = "msg-text";
-  body.innerHTML = esc(m.text || "").replace(/\n/g, "<br>"); bubble.appendChild(body);
-  if (m.media) bubble.appendChild(buildMedia(m.media));
+  if (m.text) {
+    const body = document.createElement("div"); body.className = "msg-text";
+    body.innerHTML = esc(m.text).replace(/\n/g, "<br>"); bubble.appendChild(body);
+  }
+  if (m.media && m.media.kind !== "poll") bubble.appendChild(buildMedia(m.media));
+  if (m.poll) bubble.appendChild(buildPoll(m));
   if (m.forward_from) { const fw = document.createElement("div"); fw.className = "msg-edited"; fw.textContent = "↪️ فورواردی"; bubble.appendChild(fw); }
 
   const tm = document.createElement("div"); tm.className = "msg-time";

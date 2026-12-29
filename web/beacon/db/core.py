@@ -1,5 +1,6 @@
 """Database connection, schema v4 initialization and legacy v1/v3/v4 migrations."""
 
+import contextlib
 import json
 import sqlite3
 import threading
@@ -8,6 +9,27 @@ import time
 from ..config import AVATARS, COLORS, DB_PATH, GLOBAL_CHAT, SCHEMA_VERSION
 
 write_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def write_con():
+    """Write transaction with lock + guaranteed close/rollback.
+
+    Usage:
+        with write_con() as con:
+            con.execute(...)
+    Commits on success, rolls back and closes on any exception.
+    """
+    with write_lock:
+        con = connect()
+        try:
+            yield con
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -116,6 +138,14 @@ CREATE TABLE IF NOT EXISTS saved(
   PRIMARY KEY(user_id, message_id)
 );
 CREATE INDEX IF NOT EXISTS idx_saved_user ON saved(user_id);
+CREATE TABLE IF NOT EXISTS poll_votes(
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option_index INTEGER NOT NULL,
+  created_at REAL NOT NULL,
+  PRIMARY KEY(message_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_poll_votes_msg ON poll_votes(message_id);
 """
 
 
@@ -144,6 +174,8 @@ def init_db():
         _migrate_v5(con)
         _migrate_v6(con)
         _migrate_v7(con)
+        _migrate_v8(con)
+        _migrate_v9(con)
         con.execute("INSERT OR IGNORE INTO chats(id,type,name,created_at) VALUES(?,?,?,?)",
                     (GLOBAL_CHAT, "global", "پارتی چت", time.time()))
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)",
@@ -173,24 +205,49 @@ def _migrate_v3(con):
 
 
 def _migrate_v4(con):
-    """v3 -> v4: add 'channel' chat type (rebuild chats table for the CHECK)."""
+    """v3 -> v4: add 'channel' chat type (rebuild chats + chat_members).
+
+    chat_members' FK can reference a dropped _v4_chats table (SQLite
+    rewrites the FK on rename); the rebuild below repairs it idempotently.
+    """
     row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chats'").fetchone()
     if not row:
         return
-    if "'channel'" in (row[0] or ""):
+    needs_chats_rebuild = "'channel'" not in (row[0] or "")
+    mem_row = con.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='chat_members'").fetchone()
+    needs_members_rebuild = mem_row is not None and "_v4_chats" in (mem_row[0] or "")
+    if not needs_chats_rebuild and not needs_members_rebuild:
         return
     con.execute("PRAGMA legacy_alter_table=ON")
-    con.execute("ALTER TABLE chats RENAME TO _v4_chats")
-    con.execute("CREATE TABLE chats("
-                "id TEXT PRIMARY KEY,"
-                "type TEXT NOT NULL CHECK(type IN ('global','dm','group','channel')),"
-                "name TEXT NOT NULL DEFAULT '',"
-                "owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,"
-                "dm_key TEXT UNIQUE,"
-                "created_at REAL NOT NULL)")
-    con.execute("INSERT INTO chats(id,type,name,owner_id,dm_key,created_at) "
-                "SELECT id,type,name,owner_id,dm_key,created_at FROM _v4_chats")
-    con.execute("DROP TABLE _v4_chats")
+    if needs_chats_rebuild:
+        con.execute("ALTER TABLE chats RENAME TO _v4_chats")
+        con.execute("CREATE TABLE chats("
+                    "id TEXT PRIMARY KEY,"
+                    "type TEXT NOT NULL CHECK(type IN ('global','dm','group','channel')),"
+                    "name TEXT NOT NULL DEFAULT '',"
+                    "owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,"
+                    "dm_key TEXT UNIQUE,"
+                    "created_at REAL NOT NULL)")
+        con.execute("INSERT INTO chats(id,type,name,owner_id,dm_key,created_at) "
+                    "SELECT id,type,name,owner_id,dm_key,created_at FROM _v4_chats")
+    # Rebuild chat_members with a correct FK to chats (idempotent repair).
+    con.execute("CREATE TABLE _v4_chat_members("
+                "chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,"
+                "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,"
+                "role TEXT NOT NULL DEFAULT 'member',"
+                "joined_at REAL NOT NULL,"
+                "last_read_at REAL NOT NULL DEFAULT 0,"
+                "pinned INTEGER NOT NULL DEFAULT 0,"
+                "muted INTEGER NOT NULL DEFAULT 0,"
+                "PRIMARY KEY(chat_id, user_id))")
+    con.execute("INSERT INTO _v4_chat_members(chat_id,user_id,role,joined_at,last_read_at,pinned,muted) "
+                "SELECT chat_id,user_id,role,joined_at,last_read_at,pinned,muted FROM chat_members")
+    con.execute("DROP TABLE chat_members")
+    con.execute("ALTER TABLE _v4_chat_members RENAME TO chat_members")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_members_user ON chat_members(user_id)")
+    if needs_chats_rebuild:
+        con.execute("DROP TABLE _v4_chats")
     con.execute("PRAGMA legacy_alter_table=OFF")
 
 
@@ -217,6 +274,29 @@ def _migrate_v7(con):
     cols = [r[1] for r in con.execute("PRAGMA table_info(users)")]
     if "last_seen_at" not in cols:
         con.execute("ALTER TABLE users ADD COLUMN last_seen_at REAL NOT NULL DEFAULT 0")
+
+
+def _migrate_v8(con):
+    """v7 -> v8: poll_votes table."""
+    con.execute("CREATE TABLE IF NOT EXISTS poll_votes("
+                "message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,"
+                "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,"
+                "option_index INTEGER NOT NULL,"
+                "created_at REAL NOT NULL,"
+                "PRIMARY KEY(message_id, user_id))")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_poll_votes_msg ON poll_votes(message_id)")
+
+
+def _migrate_v9(con):
+    """v8 -> v9: stories table (one active story per user, 24h TTL)."""
+    con.execute("CREATE TABLE IF NOT EXISTS stories("
+                "id TEXT PRIMARY KEY,"
+                "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,"
+                "text TEXT NOT NULL DEFAULT '',"
+                "media_json TEXT,"
+                "created_at REAL NOT NULL,"
+                "expires_at REAL NOT NULL)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_stories_user ON stories(user_id)")
 
 
 def _migrate_v1(con):

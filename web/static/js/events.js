@@ -4,7 +4,9 @@ import { el } from "./constants.js";
 import { state, isNearBottom, scrollDown } from "./state.js";
 import { send } from "./connection.js";
 import { sendMessage, uploadFiles, sendTyping, clearReply, recordVoice, stopRecording } from "./composer.js";
+import { toast } from "./state.js";
 import { openRoom } from "./render.js";
+import { onGlobalSearchInput, hideGlobalSearchResults } from "./modals.js";
 import { doLogout, doLogoutAll } from "./auth.js";
 import { requestNotify } from "./notifications.js";
 import { toggleTheme } from "./theme.js";
@@ -16,14 +18,47 @@ import {
   openSearchModal, submitSearch, openForward, submitForward,
   openPasswordModal, savePassword,
   openChannelModal, channelCreateStart, channelCreateSubmit, channelCreateCancel,
-  openMembersModal,
+  openMembersModal, openPollModal, addPollOption, submitPoll, openStickerModal,
+  closeStoryViewer, openStoryAddModal, submitStory,
 } from "./modals.js";
+import { initCallBindings } from "./call.js";
+
+function sendLocation() {
+  if (!state.active || !state.chats[state.active]) return;
+  if (!navigator.geolocation) { toast("موقعیت در این مرورگر پشتیبانی نمی‌شود"); return; }
+  el.locationBtn.disabled = true;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      el.locationBtn.disabled = false;
+      send({ type: "message", chat_id: state.active, text: "",
+             media: { kind: "location", lat: pos.coords.latitude, lng: pos.coords.longitude } });
+    },
+    (err) => {
+      el.locationBtn.disabled = false;
+      toast(err.code === 1 ? "دسترسی به موقعیت رد شد" : "موقعیت دریافت نشد");
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+}
 
 export function initEvents() {
+  initCallBindings();
   el.sendBtn.onclick = sendMessage;
   el.msgInput.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); sendMessage(); } };
   el.msgInput.oninput = sendTyping;
   el.attachBtn.onclick = () => el.fileInput.click();
+  el.pollBtn.onclick = openPollModal;
+  el.pollAddOption.onclick = addPollOption;
+  el.pollSubmit.onclick = submitPoll;
+  el.pollCancel.onclick = () => el.pollModal.classList.add("hidden");
+  el.pollQuestion.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); el.pollAddOption.click(); } };
+  el.stickerBtn.onclick = openStickerModal;
+  el.locationBtn.onclick = sendLocation;
+  el.stickerCancel.onclick = () => el.stickerModal.classList.add("hidden");
+  el.storyClose.onclick = closeStoryViewer;
+  el.storyViewer.onclick = (e) => { if (e.target === el.storyViewer) closeStoryViewer(); };
+  el.storySubmit.onclick = submitStory;
+  el.storyCancel.onclick = () => el.storyAddModal.classList.add("hidden");
   el.fileInput.onchange = (e) => { if (e.target.files.length) uploadFiles(e.target.files); e.target.value = ""; };
   el.replyCancel.onclick = clearReply;
   el.voiceBtn.onclick = () => { if (state.recording) stopRecording(); else recordVoice(); };
@@ -31,6 +66,14 @@ export function initEvents() {
   el.searchSubmit.onclick = submitSearch;
   el.searchInput.onkeydown = (e) => { if (e.key === "Enter") submitSearch(); };
   el.searchCancel.onclick = () => el.searchModal.classList.add("hidden");
+
+  let globalSearchTimer = null;
+  el.globalSearch.addEventListener("input", () => {
+    clearTimeout(globalSearchTimer);
+    globalSearchTimer = setTimeout(() => onGlobalSearchInput(el.globalSearch.value), 320);
+  });
+  el.globalSearch.addEventListener("keydown", (e) => { if (e.key === "Escape") hideGlobalSearchResults(); });
+  el.globalSearch.addEventListener("focus", () => { if (el.globalSearchResults.children.length) el.globalSearchResults.classList.remove("hidden"); });
   el.forwardSend.onclick = submitForward;
   el.forwardCancel.onclick = () => { el.forwardModal.classList.add("hidden"); state.forwardTarget = null; };
   el.pinnedUnpin.onclick = () => send({ type: "message-unpin", chat_id: state.active });
@@ -117,7 +160,9 @@ export function initEvents() {
   el.scrollBtn.onclick = () => scrollDown(true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") [el.profileModal, el.dmModal, el.groupModal, el.lightbox,
-      el.searchModal, el.forwardModal, el.passwordModal, el.channelModal, el.membersModal].forEach((m) => m.classList.add("hidden"));
+      el.searchModal, el.forwardModal, el.passwordModal, el.channelModal, el.membersModal,
+      el.pollModal, el.stickerModal, el.storyAddModal].forEach((m) => m.classList.add("hidden"));
+    if (e.key === "Escape") el.storyViewer.classList.add("hidden");
     if (e.key === "Escape" && !el.forwardModal.classList.contains("hidden")) state.forwardTarget = null;
   });
 }

@@ -2,10 +2,12 @@
 
 from ..delivery import send_obj
 from ..security import RateLimiter
+from . import calls as call_handlers
 from . import channels as channel_handlers
 from . import chats as chat_handlers
 from . import messages as msg_handlers
 from . import profiles as profile_handlers
+from . import stories as story_handlers
 
 HANDLERS = {
     "history": msg_handlers.handle_history,
@@ -16,6 +18,8 @@ HANDLERS = {
     "read": msg_handlers.handle_read,
     "typing": msg_handlers.handle_typing,
     "search": msg_handlers.handle_search,
+    "poll": msg_handlers.handle_poll,
+    "poll-vote": msg_handlers.handle_poll_vote,
     "message-pin": msg_handlers.handle_message_pin,
     "message-unpin": msg_handlers.handle_message_unpin,
     "pinned-get": msg_handlers.handle_pinned_get,
@@ -39,7 +43,16 @@ HANDLERS = {
     "channel-unsubscribe": channel_handlers.handle_channel_unsubscribe,
     "channel-list": channel_handlers.handle_channel_list,
     "block": chat_handlers.handle_block,
+    "story-create": story_handlers.handle_story_create,
+    "stories-list": story_handlers.handle_stories_list,
+    "story-view": story_handlers.handle_story_view,
+    "story-delete": story_handlers.handle_story_delete,
     "unblock": chat_handlers.handle_unblock,
+    "call-offer": call_handlers.handle_call_offer,
+    "call-answer": call_handlers.handle_call_answer,
+    "call-ice": call_handlers.handle_call_ice,
+    "call-end": call_handlers.handle_call_end,
+    "call-cancel": call_handlers.handle_call_cancel,
 }
 
 limiter = RateLimiter()
