@@ -4,6 +4,7 @@ import { el } from "./constants.js";
 import { state, toast, msgPreview, displayName } from "./state.js";
 import { send } from "./connection.js";
 import { uploadFile } from "./api.js";
+import { encryptForChat } from "./crypto.js";
 
 export function setReply(m) {
   state.replyTo = m;
@@ -17,10 +18,25 @@ export function clearReply() {
   el.replyBar.classList.add("hidden");
 }
 
-export function sendMessage() {
+async function sendTextMessage(text, reply_to) {
+  const chat = state.chats[state.active];
+  const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
+  if (isPrivate) {
+    const env = await encryptForChat(chat, { text });
+    if (env) {
+      send({ type: "message", chat_id: state.active, encrypted: env, reply_to: reply_to || null });
+      return true;
+    }
+    toast("همه اعضا کلید عمومی ندارند — ارسال بدون رمزنگاری");
+  }
+  send({ type: "message", chat_id: state.active, text, reply_to: reply_to || null });
+  return false;
+}
+
+export async function sendMessage() {
   const text = el.msgInput.value.trim();
   if (!text || !state.active) return;
-  send({ type: "message", chat_id: state.active, text, reply_to: state.replyTo?.id || null });
+  await sendTextMessage(text, state.replyTo?.id || null);
   el.msgInput.value = "";
   clearReply();
   stopTyping();
@@ -33,9 +49,16 @@ export async function uploadFiles(files) {
   try {
     for (let i = 0; i < files.length; i++) {
       const res = await uploadFile(files[i]);
-      if (i === 0 && text) send({ type: "message", chat_id: room, text });
-      send({ type: "message", chat_id: room,
-             media: { kind: res.kind, url: res.url, name: res.name, size: res.size } });
+      const media = { kind: res.kind, url: res.url, name: res.name, size: res.size };
+      const chat = state.chats[room];
+      const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
+      if (i === 0 && text) await sendTextMessage(text, state.replyTo?.id || null);
+      if (isPrivate) {
+        const env = await encryptForChat(chat, { text: "", media });
+        if (env) { send({ type: "message", chat_id: room, encrypted: env }); continue; }
+        toast("همه اعضا کلید عمومی ندارند — ارسال بدون رمزنگاری");
+      }
+      send({ type: "message", chat_id: room, media });
     }
     el.msgInput.value = "";
     clearReply();
@@ -66,8 +89,19 @@ export async function recordVoice() {
     el.voiceBtn.disabled = true;
     try {
       const res = await uploadFile(new File(blob, "voice.webm", { type: "audio/webm" }));
-      send({ type: "message", chat_id: state.active,
-             media: { kind: res.kind, url: res.url, name: res.name, size: res.size } });
+      const media = { kind: res.kind, url: res.url, name: res.name, size: res.size };
+      const chat = state.chats[state.active];
+      const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
+      if (isPrivate) {
+        const env = await encryptForChat(chat, { text: "", media });
+        if (env) { send({ type: "message", chat_id: state.active, encrypted: env }); }
+        else {
+          toast("همه اعضا کلید عمومی ندارند — ارسال بدون رمزنگاری");
+          send({ type: "message", chat_id: state.active, media });
+        }
+      } else {
+        send({ type: "message", chat_id: state.active, media });
+      }
     } catch (err) {
       toast(err.message);
     } finally {

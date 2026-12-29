@@ -146,12 +146,49 @@ async def handle_poll_vote(ws, user, msg):
         await send_to_user(uid, {"type": "poll", "message": m})
 
 
+def _clean_encrypted(envelope):
+    """Validate the self-contained E2EE envelope format.
+
+    Shape: {v:1, nonce, sender_pub, body, k:[{u, wn, wk}, ...]}
+    - nonce: base64 AES-GCM nonce for the body
+    - sender_pub: base64 P-256 uncompressed point (65 bytes) of the sender
+    - body: base64 AES-GCM ciphertext of the JSON payload (text/media)
+    - k: per-recipient {u, wn, wk}: u = recipient user id, wn = base64 wrap nonce,
+      wk = base64 AES-GCM wrapped group key
+    """
+    if envelope is None:
+        return None
+    if not isinstance(envelope, dict):
+        raise TypeError("بارگیری رمزنگاری‌شده نامعتبر است")
+    if envelope.get("v") != 1:
+        raise ValueError("بارگیری رمزنگاری‌شده نامعتبر است")
+    for f in ("nonce", "sender_pub", "body"):
+        v = envelope.get(f)
+        if not isinstance(v, str) or not v or len(v) > 65536:
+            raise ValueError("بارگیری رمزنگاری‌شده نامعتبر است")
+    keys = envelope.get("k")
+    if not isinstance(keys, list) or not (1 <= len(keys) <= 50):
+        raise ValueError("بارگیری رمزنگاری‌شده نامعتبر است")
+    for entry in keys:
+        if not isinstance(entry, dict):
+            raise TypeError("بارگیری رمزنگاری‌شده نامعتبر است")
+        if not isinstance(entry.get("u"), str) or not entry["u"] or len(entry["u"]) > 64:
+            raise ValueError("بارگیری رمزنگاری‌شده نامعتبر است")
+        for f in ("wn", "wk"):
+            v = entry.get(f)
+            if not isinstance(v, str) or not v or len(v) > 512:
+                raise ValueError("بارگیری رمزنگاری‌شده نامعتبر است")
+    return {"v": 1, "nonce": envelope["nonce"], "sender_pub": envelope["sender_pub"],
+            "body": envelope["body"], "k": keys}
+
+
 async def handle_message(ws, user, msg):
     chat_id = msg.get("chat_id")
     _require_write(user, chat_id)
     _check_dm_block(chat_id, user["id"])
     m = db_msg.add_message(chat_id, user["id"], msg.get("text"), _clean_media(msg.get("media")),
-                           msg.get("reply_to"), msg.get("forward_from"), _profiles())
+                           msg.get("reply_to"), msg.get("forward_from"), _profiles(),
+                           encrypted=_clean_encrypted(msg.get("encrypted")))
     await send_to_chat(chat_id, {"type": "message", **m})
     await push_chat_lists(chat_member_ids(chat_id), _profiles())
 

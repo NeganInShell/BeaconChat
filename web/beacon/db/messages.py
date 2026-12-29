@@ -41,6 +41,7 @@ def row_to_message(row, profiles, reactions=None, user_id=None):
         "created_at": row["created_at"], "edited_at": row["edited_at"],
         "deleted": bool(row["deleted_all"]),
         "reactions": reactions or {},
+        "encrypted": (None if row["deleted_all"] else (json.loads(row["encrypted"]) if row["encrypted"] else None)),
     }
     if media and media.get("kind") == "poll" and not row["deleted_all"]:
         view = poll_view(row["id"], user_id)
@@ -63,10 +64,11 @@ def reactions_for(msg_id):
     return out
 
 
-def add_message(chat_id, sender_id, text, media, reply_to, forward_from, profiles):
+def add_message(chat_id, sender_id, text, media, reply_to, forward_from, profiles, encrypted=None):
     text = (text or "").strip()[:MAX_TEXT]
-    if not text and not media and not forward_from:
+    if not text and not media and not forward_from and not encrypted:
         raise ValueError("پیام خالی است")
+    encrypted_json = json.dumps(encrypted, ensure_ascii=False) if encrypted else None
     if reply_to:
         row = get_message(reply_to)
         if not row or row["chat_id"] != chat_id:
@@ -79,11 +81,11 @@ def add_message(chat_id, sender_id, text, media, reply_to, forward_from, profile
     mid = uid()
     now = time.time()
     with write_con() as con:
-        con.execute("INSERT INTO messages(id,chat_id,sender_id,text,media_json,reply_to,forward_from,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?)",
+        con.execute("INSERT INTO messages(id,chat_id,sender_id,text,media_json,reply_to,forward_from,created_at,encrypted) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
                     (mid, chat_id, sender_id, text,
                      json.dumps(media, ensure_ascii=False) if media else None,
-                     reply_to, forward_from, now))
+                     reply_to, forward_from, now, encrypted_json))
     with write_con() as con:
         con.execute("UPDATE chat_members SET last_read_at=? WHERE chat_id=? AND user_id=?",
                     (now, chat_id, sender_id))

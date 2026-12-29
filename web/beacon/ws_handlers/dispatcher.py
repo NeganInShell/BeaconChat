@@ -5,6 +5,7 @@ from ..security import RateLimiter
 from . import calls as call_handlers
 from . import channels as channel_handlers
 from . import chats as chat_handlers
+from . import keys as key_handlers
 from . import messages as msg_handlers
 from . import profiles as profile_handlers
 from . import stories as story_handlers
@@ -53,6 +54,7 @@ HANDLERS = {
     "call-ice": call_handlers.handle_call_ice,
     "call-end": call_handlers.handle_call_end,
     "call-cancel": call_handlers.handle_call_cancel,
+    "set-public-key": key_handlers.handle_set_public_key,
 }
 
 limiter = RateLimiter()

@@ -11,6 +11,7 @@ import {
 } from "./render.js";
 import { openStoryViewer } from "./modals.js";
 import { handleCallOffer, handleCallAnswer, handleCallIce, handleCallEnd, handleCallCancel, onUserLeft as onCallTargetLeft } from "./call.js";
+import { uploadPublicKey } from "./crypto.js";
 import { updateMessageNode, removeMessageNode, addSystemNode } from "./message_view.js";
 import { renderSearchResults, renderGlobalResults, renderProfileListView, renderChannelList, renderGroupMembers } from "./modals.js";
 
@@ -72,6 +73,7 @@ function onWelcome(m) {
   toast("متصل شدی ⚡"); requestNotify();
   el.sendBtn.disabled = el.msgInput.disabled = false;
   send({ type: "stories-list" });
+  uploadPublicKey();
 }
 
 function onChatList(chats) {

@@ -90,7 +90,7 @@ def chat_summaries(user_id, profiles):
     for r in rows:
         cid = r["id"]
         last = con.execute(
-            "SELECT msg.text,msg.media_json,msg.created_at,msg.sender_id,"
+            "SELECT msg.text,msg.media_json,msg.encrypted,msg.created_at,msg.sender_id,"
             "COALESCE(p.display_name, u.display_name) AS display_name "
             "FROM messages msg JOIN users u ON u.id=msg.sender_id "
             "LEFT JOIN user_profiles p ON p.id=u.active_profile_id "
@@ -109,7 +109,7 @@ def chat_summaries(user_id, profiles):
             "role": r["role"], "pinned": bool(r["pinned"]), "muted": bool(r["muted"]),
             "members": members, "unread": unread,
             "last_at": last["created_at"] if last else r["created_at"],
-            "preview": (last["text"] or ("📎 فایل" if last["media_json"] else "")) if last else "",
+            "preview": (last["text"] or ("🔒 پیام رمزنگاری‌شده" if last["encrypted"] else ("📎 فایل" if last["media_json"] else ""))) if last else "",
         }
         if r["type"] == "dm":
             other = next((m for m in members if m != user_id), None)
@@ -119,7 +119,7 @@ def chat_summaries(user_id, profiles):
     saved_count = con.execute("SELECT COUNT(*) FROM saved WHERE user_id=?", (user_id,)).fetchone()[0]
     if saved_count:
         last = con.execute(
-            "SELECT msg.text,msg.media_json,msg.created_at FROM saved s "
+            "SELECT msg.text,msg.media_json,msg.encrypted,msg.created_at FROM saved s "
             "JOIN messages msg ON msg.id=s.message_id WHERE s.user_id=? AND msg.deleted_all=0 "
             "ORDER BY s.created_at DESC LIMIT 1", (user_id,)).fetchone()
         out.append({
@@ -127,7 +127,7 @@ def chat_summaries(user_id, profiles):
             "role": "owner", "pinned": True, "muted": False,
             "members": [user_id], "unread": 0,
             "last_at": last["created_at"] if last else 0,
-            "preview": (last["text"] or ("📎 فایل" if last["media_json"] else "")) if last else "",
+            "preview": (last["text"] or ("🔒 پیام رمزنگاری‌شده" if last["encrypted"] else ("📎 فایل" if last["media_json"] else ""))) if last else "",
         })
     con.close()
     return out

@@ -49,6 +49,7 @@ export function renderChats() {
   arr.forEach((r) => {
     const li = document.createElement("li");
     li.className = "conv-item" + (r.id === state.active ? " active" : "");
+    li.dataset.id = r.id;
     let av = "💬", label = r.name || "پارتی چت";
     if (r.type === "dm") {
       const o = state.profiles[r.other];

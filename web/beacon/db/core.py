@@ -176,6 +176,7 @@ def init_db():
         _migrate_v7(con)
         _migrate_v8(con)
         _migrate_v9(con)
+        _migrate_v10(con)
         con.execute("INSERT OR IGNORE INTO chats(id,type,name,created_at) VALUES(?,?,?,?)",
                     (GLOBAL_CHAT, "global", "پارتی چت", time.time()))
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)",
@@ -285,6 +286,16 @@ def _migrate_v8(con):
                 "created_at REAL NOT NULL,"
                 "PRIMARY KEY(message_id, user_id))")
     con.execute("CREATE INDEX IF NOT EXISTS idx_poll_votes_msg ON poll_votes(message_id)")
+
+
+def _migrate_v10(con):
+    """v9 -> v10: E2EE public key on users + encrypted envelope on messages."""
+    user_cols = [r[1] for r in con.execute("PRAGMA table_info(users)")]
+    if "public_key" not in user_cols:
+        con.execute("ALTER TABLE users ADD COLUMN public_key TEXT")
+    msg_cols = [r[1] for r in con.execute("PRAGMA table_info(messages)")]
+    if "encrypted" not in msg_cols:
+        con.execute("ALTER TABLE messages ADD COLUMN encrypted TEXT")
 
 
 def _migrate_v9(con):

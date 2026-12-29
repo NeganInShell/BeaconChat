@@ -6,6 +6,7 @@ import { send } from "./connection.js";
 import * as api from "./api.js";
 import { uploadFile } from "./api.js";
 import { openDM, openRoom } from "./render.js";
+import { decryptPayload, encryptForChat } from "./crypto.js";
 
 let groupMode = "create";
 
@@ -317,12 +318,31 @@ export function openForward(m) {
   el.forwardModal.classList.remove("hidden");
 }
 
-export function submitForward() {
+export async function submitForward() {
   const target = state.forwardTarget;
   if (!target) { toast("گفتگو را انتخاب کن"); return; }
-  send({ type: "message", chat_id: target,
-         text: el.forwardText.value.trim() || "",
-         forward_from: state.forwardMsg?.id || null });
+  const fwd = state.forwardMsg;
+  const caption = el.forwardText.value.trim();
+  const forward_from = fwd?.id || null;
+  const chat = state.chats[target];
+  const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
+  let text = caption;
+  if (fwd?.encrypted) {
+    const payload = await decryptPayload(fwd.encrypted);
+    if (!payload) { toast("نمی‌توانی پیام رمزنگاری‌شده را رمزگشایی کنی"); return; }
+    text = caption || payload.text || "";
+  }
+  if (isPrivate && fwd?.encrypted) {
+    const env = await encryptForChat(chat, { text: text || "" });
+    if (env) {
+      send({ type: "message", chat_id: target, encrypted: env, forward_from });
+      el.forwardModal.classList.add("hidden");
+      state.forwardTarget = null;
+      return;
+    }
+    toast("همه اعضا کلید عمومی ندارند — ارسال بدون رمزنگاری");
+  }
+  send({ type: "message", chat_id: target, text, forward_from });
   el.forwardModal.classList.add("hidden");
   state.forwardTarget = null;
 }

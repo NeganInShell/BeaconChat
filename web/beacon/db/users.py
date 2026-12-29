@@ -37,6 +37,13 @@ def _row_last_seen(row):
         return 0
 
 
+def _row_public_key(row):
+    try:
+        return row["public_key"] or None
+    except IndexError:
+        return None
+
+
 def _active_profile_row(con, user_id):
     row = con.execute(
         "SELECT p.* FROM user_profiles p JOIN users u ON u.active_profile_id=p.id "
@@ -60,6 +67,7 @@ def _public(user_row, profile_row=None):
             "active_profile_id": active,
             "profile_id": profile_row["id"],
             "last_seen_at": _row_last_seen(user_row),
+            "public_key": _row_public_key(user_row),
             "needs_password": not bool(user_row["password_hash"]),
         }
     return {
@@ -72,6 +80,7 @@ def _public(user_row, profile_row=None):
         "active_profile_id": active,
         "profile_id": active,
         "last_seen_at": _row_last_seen(user_row),
+        "public_key": _row_public_key(user_row),
         "needs_password": not bool(user_row["password_hash"]),
     }
 
@@ -262,6 +271,12 @@ def delete_profile(user_id, profile_id):
                 con.execute("UPDATE users SET active_profile_id=? WHERE id=?", (remaining["id"], user_id))
                 con.execute("UPDATE users SET display_name=?, avatar=?, color=?, bio=?, photo_url=? WHERE id=?",
                             (remaining["display_name"], remaining["avatar"], remaining["color"], remaining["bio"], remaining["photo_url"], user_id))
+    return user_by_id(user_id)
+
+
+def set_public_key(user_id, public_key):
+    with write_con() as con:
+        con.execute("UPDATE users SET public_key=? WHERE id=?", (public_key, user_id))
     return user_by_id(user_id)
 
 

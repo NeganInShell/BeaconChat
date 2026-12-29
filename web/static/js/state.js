@@ -72,7 +72,25 @@ export const lastSeenLabel = (ts) => {
   if (diff < 86400) return toPersianNum(Math.floor(diff / 3600)) + " ساعت پیش";
   return persianDate(ts);
 };
-export const msgPreview = (m) => m?.text || (m?.media ? (m.media.kind === "poll" ? "📊 " + (m.media.question || "نظرسنجی") : (m.media.kind === "sticker" ? "🎭 " + (m.media.emoji || "استیکر") : (m.media.kind === "location" ? "📍 موقعیت" : (m.media.kind === "image" ? "🖼️ " : m.media.kind === "video" ? "🎬 " : m.media.kind === "audio" ? "🎵 " : "📎 ") + (m.media.name || "فایل")))) : "");
+function mediaPreview(media) {
+  if (!media) return "";
+  if (media.kind === "poll") return "📊 " + (media.question || "نظرسنجی");
+  if (media.kind === "sticker") return "🎭 " + (media.emoji || "استیکر");
+  if (media.kind === "location") return "📍 موقعیت";
+  const icon = media.kind === "image" ? "🖼️ " : media.kind === "video" ? "🎬 " : media.kind === "audio" ? "🎵 " : "📎 ";
+  return icon + (media.name || "فایل");
+}
+
+export const msgPreview = (m) => {
+  if (!m) return "";
+  if (m.decrypted) {
+    if (m.decrypted.text) return m.decrypted.text;
+    if (m.decrypted.media) return mediaPreview(m.decrypted.media);
+    return "";
+  }
+  if (m.encrypted) return "🔒 پیام رمزنگاری‌شده";
+  return m.text || (m.media ? mediaPreview(m.media) : "");
+};
 
 export function renderAvatar(node, person, fallback = "👤") {
   const url = person?.photo_url || "";

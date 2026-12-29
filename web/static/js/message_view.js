@@ -6,6 +6,7 @@ import { send } from "./connection.js";
 import { openLight } from "./lightbox.js";
 import { setReply } from "./composer.js";
 import { openForward } from "./modals.js";
+import { decryptPayload } from "./crypto.js";
 
 const safeColor = (c, fallback = "#7c5cff") =>
   (typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c)) ? c : fallback;
@@ -161,6 +162,7 @@ function showDeleteMenu(bubble, m, mine, canDeleteAll) {
 }
 
 function startEdit(bubble, m) {
+  if (m.encrypted) { toast("پیام رمزنگاری‌شده را نمی‌توان ویرایش کرد"); return; }
   const ta = document.createElement("textarea"); ta.className = "edit-box"; ta.value = m.text || "";
   const save = document.createElement("button"); save.className = "btn-ghost"; save.textContent = "ذخیره";
   const cancel = document.createElement("button"); cancel.className = "btn-ghost"; cancel.textContent = "انصراف";
@@ -202,11 +204,33 @@ export function buildMessageNode(m) {
     bubble.appendChild(nm);
   }
   if (m.reply_to) bubble.appendChild(buildReply(m));
-  if (m.text) {
-    const body = document.createElement("div"); body.className = "msg-text";
-    body.innerHTML = esc(m.text).replace(/\n/g, "<br>"); bubble.appendChild(body);
+  if (m.encrypted) {
+    const slot = document.createElement("div"); slot.className = "msg-text encrypted-slot";
+    slot.textContent = "🔒 در حال رمزگشایی...";
+    bubble.appendChild(slot);
+    decryptPayload(m.encrypted).then((payload) => {
+      if (!payload) { slot.textContent = "🔒 پیام رمزنگاری‌شده — کلیدی نداری"; return; }
+      m.decrypted = payload;
+      slot.remove();
+      if (payload.text) {
+        const body = document.createElement("div"); body.className = "msg-text";
+        body.innerHTML = esc(payload.text).replace(/\n/g, "<br>"); bubble.insertBefore(body, tm);
+      }
+      if (payload.media) bubble.insertBefore(buildMedia(payload.media), tm);
+      const chat = state.chats[m.chat_id];
+      if (chat) {
+        chat.preview = msgPreview(m);
+        const li = document.querySelector(`.conv-item[data-id="${m.chat_id}"]`);
+        if (li) { const prev = li.querySelector(".c-prev"); if (prev) prev.textContent = chat.preview; }
+      }
+    });
+  } else {
+    if (m.text) {
+      const body = document.createElement("div"); body.className = "msg-text";
+      body.innerHTML = esc(m.text).replace(/\n/g, "<br>"); bubble.appendChild(body);
+    }
+    if (m.media && m.media.kind !== "poll") bubble.appendChild(buildMedia(m.media));
   }
-  if (m.media && m.media.kind !== "poll") bubble.appendChild(buildMedia(m.media));
   if (m.poll) bubble.appendChild(buildPoll(m));
   if (m.forward_from) { const fw = document.createElement("div"); fw.className = "msg-edited"; fw.textContent = "↪️ فورواردی"; bubble.appendChild(fw); }
 
