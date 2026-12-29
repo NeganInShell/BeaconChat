@@ -1,4 +1,4 @@
-"""Database connection, schema v2 initialization and legacy v1 migration."""
+"""Database connection, schema v4 initialization and legacy v1/v3/v4 migrations."""
 
 import json
 import sqlite3
@@ -19,7 +19,9 @@ CREATE TABLE IF NOT EXISTS users(
   avatar TEXT NOT NULL,
   color TEXT NOT NULL,
   bio TEXT NOT NULL DEFAULT '',
-  created_at REAL NOT NULL
+  photo_url TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL,
+  active_profile_id TEXT
 );
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY,
@@ -31,7 +33,7 @@ CREATE TABLE IF NOT EXISTS sessions(
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS chats(
   id TEXT PRIMARY KEY,
-  type TEXT NOT NULL CHECK(type IN ('global','dm','group')),
+  type TEXT NOT NULL CHECK(type IN ('global','dm','group','channel')),
   name TEXT NOT NULL DEFAULT '',
   owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   dm_key TEXT UNIQUE,
@@ -91,6 +93,22 @@ CREATE TABLE IF NOT EXISTS settings(
   notify INTEGER NOT NULL DEFAULT 1,
   theme TEXT NOT NULL DEFAULT 'neon'
 );
+CREATE TABLE IF NOT EXISTS user_profiles(
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '🦊',
+  color TEXT NOT NULL DEFAULT '#7c5cff',
+  bio TEXT NOT NULL DEFAULT '',
+  photo_url TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profiles_user ON user_profiles(user_id);
+CREATE TABLE IF NOT EXISTS pinned_messages(
+  chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS saved(
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
@@ -121,6 +139,11 @@ def init_db():
         con.executescript(SCHEMA)
         if legacy:
             _migrate_v1(con)
+        _migrate_v3(con)
+        _migrate_v4(con)
+        _migrate_v5(con)
+        _migrate_v6(con)
+        _migrate_v7(con)
         con.execute("INSERT OR IGNORE INTO chats(id,type,name,created_at) VALUES(?,?,?,?)",
                     (GLOBAL_CHAT, "global", "پارتی چت", time.time()))
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)",
@@ -132,6 +155,68 @@ def init_db():
 def _is_legacy(con):
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     return "profiles" in tables and "users" not in tables
+
+
+def _migrate_v3(con):
+    """v2 -> v3: per-user profiles (user_profiles + users.active_profile_id)."""
+    from ..state import uid
+    cols = [r[1] for r in con.execute("PRAGMA table_info(users)")]
+    if "active_profile_id" not in cols:
+        con.execute("ALTER TABLE users ADD COLUMN active_profile_id TEXT")
+    for row in con.execute("SELECT * FROM users"):
+        if not row["active_profile_id"]:
+            pid = uid()
+            con.execute("INSERT INTO user_profiles(id,user_id,display_name,avatar,color,bio,created_at) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        (pid, row["id"], row["display_name"], row["avatar"], row["color"], row["bio"], row["created_at"]))
+            con.execute("UPDATE users SET active_profile_id=? WHERE id=?", (pid, row["id"]))
+
+
+def _migrate_v4(con):
+    """v3 -> v4: add 'channel' chat type (rebuild chats table for the CHECK)."""
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chats'").fetchone()
+    if not row:
+        return
+    if "'channel'" in (row[0] or ""):
+        return
+    con.execute("PRAGMA legacy_alter_table=ON")
+    con.execute("ALTER TABLE chats RENAME TO _v4_chats")
+    con.execute("CREATE TABLE chats("
+                "id TEXT PRIMARY KEY,"
+                "type TEXT NOT NULL CHECK(type IN ('global','dm','group','channel')),"
+                "name TEXT NOT NULL DEFAULT '',"
+                "owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,"
+                "dm_key TEXT UNIQUE,"
+                "created_at REAL NOT NULL)")
+    con.execute("INSERT INTO chats(id,type,name,owner_id,dm_key,created_at) "
+                "SELECT id,type,name,owner_id,dm_key,created_at FROM _v4_chats")
+    con.execute("DROP TABLE _v4_chats")
+    con.execute("PRAGMA legacy_alter_table=OFF")
+
+
+def _migrate_v5(con):
+    """v4 -> v5: add photo_url to users and user_profiles."""
+    user_cols = [r[1] for r in con.execute("PRAGMA table_info(users)")]
+    if "photo_url" not in user_cols:
+        con.execute("ALTER TABLE users ADD COLUMN photo_url TEXT NOT NULL DEFAULT ''")
+    prof_cols = [r[1] for r in con.execute("PRAGMA table_info(user_profiles)")]
+    if "photo_url" not in prof_cols:
+        con.execute("ALTER TABLE user_profiles ADD COLUMN photo_url TEXT NOT NULL DEFAULT ''")
+
+
+def _migrate_v6(con):
+    """v5 -> v6: pinned_messages table (one pinned message per chat)."""
+    con.execute("CREATE TABLE IF NOT EXISTS pinned_messages("
+                "chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,"
+                "message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,"
+                "created_at REAL NOT NULL)")
+
+
+def _migrate_v7(con):
+    """v6 -> v7: last_seen_at on users."""
+    cols = [r[1] for r in con.execute("PRAGMA table_info(users)")]
+    if "last_seen_at" not in cols:
+        con.execute("ALTER TABLE users ADD COLUMN last_seen_at REAL NOT NULL DEFAULT 0")
 
 
 def _migrate_v1(con):

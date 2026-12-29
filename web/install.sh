@@ -17,4 +17,4 @@ echo "✅ Dependencies installed."
 echo "🚀 Starting Beacon Chat server..."
 echo "   Open in browser: http://localhost:8080"
 echo ""
-python3 server_ws.py
+python3 -m beacon.app_main

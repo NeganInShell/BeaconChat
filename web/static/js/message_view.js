@@ -1,11 +1,14 @@
 // Message bubble construction, reactions, reply/edit/delete controls.
 
 import { el, REACTIONS } from "./constants.js";
-import { state, esc, initials, fmtSize, timeOf, displayName, msgPreview, scrollDown, toast } from "./state.js";
+import { state, esc, initials, fmtSize, timeOf, persianDate, displayName, msgPreview, scrollDown, toast, renderAvatar } from "./state.js";
 import { send } from "./connection.js";
 import { openLight } from "./lightbox.js";
 import { setReply } from "./composer.js";
 import { openForward } from "./modals.js";
+
+const safeColor = (c, fallback = "#7c5cff") =>
+  (typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c)) ? c : fallback;
 
 function buildMedia(media) {
   const wrap = document.createElement("div");
@@ -69,6 +72,15 @@ function addActions(bubble, m, mine, canDeleteAll) {
   });
   if (mine) add("✎", "ویرایش", () => startEdit(bubble, m));
   add("↪", "فوروارد", () => openForward(m));
+  const chat = state.chats[m.chat_id];
+  const pinAllowed = chat && chat.type !== "saved" && (chat.type === "dm" || chat.type === "global" || chat.role === "owner" || chat.role === "admin");
+  if (pinAllowed) {
+    const isPinned = state.pinned[m.chat_id]?.id === m.id;
+    add(isPinned ? "📌" : "📌", isPinned ? "برداشتن پین" : "پین کردن پیام", () => {
+      if (isPinned) send({ type: "message-unpin", chat_id: m.chat_id });
+      else send({ type: "message-pin", chat_id: m.chat_id, id: m.id });
+    });
+  }
   add("🔖", state.saved.has(m.id) ? "خارج کردن از ذخیره" : "ذخیره کردن", () => {
     if (state.saved.has(m.id)) { state.saved.delete(m.id); send({ type: "unsave", chat_id: m.chat_id, id: m.id }); }
     else { state.saved.add(m.id); send({ type: "save", chat_id: m.chat_id, id: m.id }); }
@@ -104,6 +116,12 @@ function rebuildBubble(bubble, m) {
   bubble.closest(".msg")?.replaceWith(node);
 }
 
+export function buildDateSeparator(epoch) {
+  const d = document.createElement("div"); d.className = "date-sep";
+  d.textContent = persianDate(epoch);
+  return d;
+}
+
 export function buildMessageNode(m) {
   const chat = state.chats[m.chat_id];
   const mine = m.sender === state.me?.id;
@@ -112,13 +130,15 @@ export function buildMessageNode(m) {
   wrap.className = "msg " + (mine ? "me" : "other");
   wrap.dataset.id = m.id;
   const av = document.createElement("div"); av.className = "msg-avatar";
-  av.style.background = (m.color || "#888") + "22"; av.textContent = m.avatar || initials(m.sender);
+  av.style.background = safeColor(m.color, "#888") + "22";
+  renderAvatar(av, m, initials(m.sender));
   const col = document.createElement("div");
   const bubble = document.createElement("div"); bubble.className = "bubble";
+  if (state.pinned[m.chat_id]?.id === m.id) bubble.classList.add("pinned");
 
   if (!mine && chat?.type !== "dm") {
     const nm = document.createElement("div"); nm.className = "msg-name";
-    nm.style.color = m.color || "#fff"; nm.textContent = m.sender_name || displayName(m.sender);
+    nm.style.color = safeColor(m.color, "#fff"); nm.textContent = m.sender_name || displayName(m.sender);
     bubble.appendChild(nm);
   }
   if (m.reply_to) bubble.appendChild(buildReply(m));

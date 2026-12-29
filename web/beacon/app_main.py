@@ -22,3 +22,7 @@ def main():
         asyncio.run(run_ws())
     except KeyboardInterrupt:
         print("\nServer stopped.")
+
+
+if __name__ == "__main__":
+    main()

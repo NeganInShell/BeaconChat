@@ -2,7 +2,7 @@
 
 from ..db import chats as db_chat
 from ..db import users as db_users
-from ..delivery import push_chat_lists, send_to_chat
+from ..delivery import push_chat_lists, send_obj, send_to_chat, send_to_user
 
 
 def _profiles():
@@ -68,6 +68,63 @@ async def handle_group_leave(ws, user, msg):
         await send_to_chat(msg.get("chat_id"), {"type": "system", "chat_id": msg.get("chat_id"),
                                                 "text": f"{user['display_name']} گروه رو ترک کرد 👋"})
         await _push_members(msg.get("chat_id"), user["id"])
+
+
+async def handle_block(ws, user, msg):
+    target = db_users.user_by_username(msg.get("username"))
+    if not target:
+        raise ValueError("کاربری پیدا نشد")
+    if target["id"] == user["id"]:
+        raise ValueError("نمی‌توانی خودت را بلو کنی")
+    db_chat.block_user(user["id"], target["id"])
+    await send_obj(ws, {"type": "blocked", "user_id": target["id"], "blocked": True})
+    await send_to_user(target["id"], {"type": "blocked", "user_id": user["id"], "blocked": True})
+
+
+async def handle_unblock(ws, user, msg):
+    target = db_users.user_by_username(msg.get("username"))
+    if not target:
+        raise ValueError("کاربری پیدا نشد")
+    db_chat.unblock_user(user["id"], target["id"])
+    await send_obj(ws, {"type": "blocked", "user_id": target["id"], "blocked": False})
+    await send_to_user(target["id"], {"type": "blocked", "user_id": user["id"], "blocked": False})
+
+
+
+
+async def handle_group_grant_admin(ws, user, msg):
+    profiles = _profiles()
+    target = db_users.user_by_username(msg.get("username"))
+    if not target:
+        raise ValueError("کاربری پیدا نشد")
+    cid = msg.get("chat_id")
+    changed = db_chat.set_group_admin(cid, user["id"], target["id"], True)
+    if not changed:
+        return
+    await send_to_chat(cid, {"type": "system", "chat_id": cid,
+                             "text": f"🛡️ {profiles[target['id']]['display_name']} به‌عنوان ادمین اضافه شد"})
+    await _push_members(cid)
+
+
+async def handle_group_revoke_admin(ws, user, msg):
+    profiles = _profiles()
+    target = db_users.user_by_username(msg.get("username"))
+    if not target:
+        raise ValueError("کاربری پیدا نشد")
+    cid = msg.get("chat_id")
+    changed = db_chat.set_group_admin(cid, user["id"], target["id"], False)
+    if not changed:
+        return
+    await send_to_chat(cid, {"type": "system", "chat_id": cid,
+                             "text": f"🛡️ {profiles[target['id']]['display_name']} از ادمین‌ها حذف شد"})
+    await _push_members(cid)
+
+
+async def handle_group_members(ws, user, msg):
+    cid = msg.get("chat_id")
+    profiles = _profiles()
+    result = db_chat.group_members(cid, profiles)
+    await send_obj(ws, {"type": "group_members", "chat_id": cid, "members": result})
 
 
 async def handle_chat_flags(ws, user, msg):

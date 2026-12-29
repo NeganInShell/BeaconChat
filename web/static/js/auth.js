@@ -62,6 +62,13 @@ export async function doLogout() {
   showAuth();
 }
 
+export async function doLogoutAll() {
+  disconnect();
+  try { await api.logoutAll(); } catch {}
+  clearRuntime();
+  showAuth();
+}
+
 export function initAuth() {
   el.tabLogin.onclick = () => setMode("login");
   el.tabRegister.onclick = () => setMode("register");

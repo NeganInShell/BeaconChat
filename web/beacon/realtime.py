@@ -11,12 +11,11 @@ from websockets.http11 import Response
 
 from . import state
 from .config import SESSION_COOKIE, WS_PORT
+from .db import chats as db_chats
 from .db import users as db_users
 from .db.chats import chat_summaries
 from .delivery import broadcast_all, push_chat_lists, send_obj
 from .ws_handlers.dispatcher import route
-
-pending_auth = {}
 
 
 def _cookie_token(request):
@@ -49,7 +48,7 @@ async def process_request(connection, request):
     user = await asyncio.to_thread(db_users.session_user, _cookie_token(request))
     if not user:
         return Response(401, "Unauthorized", headers=Headers(), body=b"Login required")
-    pending_auth[connection] = user
+    connection.beacon_user = user
     return None
 
 
@@ -58,7 +57,7 @@ def _online_profiles(profiles):
 
 
 async def handler(websocket):
-    user = pending_auth.pop(websocket, None)
+    user = getattr(websocket, "beacon_user", None)
     if not user:
         await websocket.close(code=1008, reason="Unauthorized")
         return
@@ -67,9 +66,13 @@ async def handler(websocket):
     try:
         profiles = await asyncio.to_thread(db_users.all_profiles)
         chats = await asyncio.to_thread(chat_summaries, user["id"], profiles)
+        blocked = await asyncio.to_thread(db_chats.blocked_users, user["id"])
+        my = await asyncio.to_thread(db_users.list_profiles, user["id"])
         await send_obj(websocket, {
             "type": "welcome", "you": user, "chats": chats,
             "users": _online_profiles(profiles), "profiles": profiles,
+            "blocked": blocked,
+            "my_profiles": my["profiles"], "active_profile_id": my["active_profile_id"],
         })
         if first_device:
             await broadcast_all({"type": "user_joined", "user": user,
@@ -85,8 +88,11 @@ async def handler(websocket):
     finally:
         info = state.remove_connection(websocket)
         if info and not state.user_conns.get(info["user_id"]):
+            await asyncio.to_thread(db_users.set_last_seen, info["user_id"])
             profiles = await asyncio.to_thread(db_users.all_profiles)
+            departed = profiles.get(info["user_id"])
             await broadcast_all({"type": "user_left", "user_id": info["user_id"],
+                                 "user": departed,
                                  "users": _online_profiles(profiles)})
 
 

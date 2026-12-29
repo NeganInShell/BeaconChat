@@ -10,6 +10,8 @@ from flask import Flask, jsonify, make_response, request, send_file
 from . import state
 from .config import (
     ALLOWED_EXT,
+    AUTH_RATE_MAX,
+    AUTH_RATE_WINDOW,
     HTTP_PORT,
     INLINE_EXT,
     MAX_UPLOAD,
@@ -20,7 +22,14 @@ from .config import (
 )
 from .db import users as db_users
 from .db.core import connect, write_lock
-from .security import norm_username, sniff_media
+from .security import RateLimiter, norm_username, sniff_media
+
+auth_limiter = RateLimiter(window=AUTH_RATE_WINDOW, limit=AUTH_RATE_MAX)
+
+
+def _auth_limited():
+    ip = request.remote_addr or "unknown"
+    return not auth_limiter.allow("auth:" + ip)
 
 flask_app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="/static")
 flask_app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
@@ -46,8 +55,20 @@ def index():
     return send_file(os.path.join(STATIC_DIR, "index.html"))
 
 
+@flask_app.route("/manifest.json")
+def manifest():
+    return send_file(os.path.join(STATIC_DIR, "manifest.json"), mimetype="application/json")
+
+
+@flask_app.route("/sw.js")
+def service_worker():
+    return send_file(os.path.join(STATIC_DIR, "sw.js"), mimetype="application/javascript")
+
+
 @flask_app.route("/api/register", methods=["POST"])
 def register():
+    if _auth_limited():
+        return _json_error("درخواست زیاد است — کمی صبر کن", 429)
     data = request.get_json(silent=True) or {}
     try:
         user = db_users.create_user(data.get("username"), data.get("display_name"), data.get("password"))
@@ -61,6 +82,8 @@ def register():
 
 @flask_app.route("/api/login", methods=["POST"])
 def login():
+    if _auth_limited():
+        return _json_error("درخواست زیاد است — کمی صبر کن", 429)
     data = request.get_json(silent=True) or {}
     name = norm_username(data.get("username"))
     candidate = db_users.user_by_username(name) if name else None
@@ -75,6 +98,8 @@ def login():
 
 @flask_app.route("/api/setup-password", methods=["POST"])
 def setup_password():
+    if _auth_limited():
+        return _json_error("درخواست زیاد است — کمی صبر کن", 429)
     data = request.get_json(silent=True) or {}
     user = db_users.user_by_username(data.get("username"))
     if not user or not user["needs_password"]:
@@ -91,6 +116,33 @@ def setup_password():
 def logout():
     token = request.cookies.get(SESSION_COOKIE)
     db_users.delete_session(token)
+    resp = jsonify(ok=True)
+    resp.delete_cookie(SESSION_COOKIE, path="/")
+    return resp
+
+
+@flask_app.route("/api/change-password", methods=["POST"])
+def change_password():
+    user = _current_user()
+    if not user:
+        return _json_error("وارد نشده‌ای", 401)
+    if _auth_limited():
+        return _json_error("درخواست زیاد است — کمی صبر کن", 429)
+    data = request.get_json(silent=True) or {}
+    token = request.cookies.get(SESSION_COOKIE)
+    try:
+        db_users.change_password(user["id"], data.get("current"), data.get("new"), keep_token=token)
+    except ValueError as exc:
+        return _json_error(str(exc))
+    return jsonify(ok=True)
+
+
+@flask_app.route("/api/logout-all", methods=["POST"])
+def logout_all():
+    user = _current_user()
+    if not user:
+        return _json_error("وارد نشده‌ای", 401)
+    db_users.delete_all_sessions(user["id"])
     resp = jsonify(ok=True)
     resp.delete_cookie(SESSION_COOKIE, path="/")
     return resp

@@ -1,6 +1,7 @@
 // Browser notifications and notification sound.
 
 import { state, displayName } from "./state.js";
+import { openRoom } from "./render.js";
 
 export function requestNotify() {
   try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch {}
@@ -25,6 +26,11 @@ export function maybeNotify(m, chat) {
   if (chat?.muted || state.notifyMuted) return;
   const title = chat?.type === "dm" ? displayName(m.sender) : (chat?.name || "Beacon") + " • " + displayName(m.sender);
   const body = m.text || (m.media ? "📎 رسانه" : "");
-  try { if ("Notification" in window && Notification.permission === "granted" && body) new Notification(title, { body }); } catch {}
+  try {
+    if ("Notification" in window && Notification.permission === "granted" && body) {
+      const n = new Notification(title, { body });
+      n.onclick = () => { window.focus(); openRoom(m.chat_id); };
+    }
+  } catch {}
   playBeep();
 }

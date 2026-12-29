@@ -1,15 +1,16 @@
 // Dispatch and process inbound WebSocket events (protocol v2).
 
 import { el } from "./constants.js";
+
 import { state, toast, msgPreview } from "./state.js";
 import { enterApp, send } from "./connection.js";
 import { requestNotify, maybeNotify } from "./notifications.js";
 import {
   renderMe, renderUsers, renderChats, renderHeader, renderMessages,
-  renderTyping, appendMessage, appendHistory, openRoom,
+  renderPinned, renderTyping, appendMessage, appendHistory, openRoom,
 } from "./render.js";
 import { updateMessageNode, removeMessageNode, addSystemNode } from "./message_view.js";
-import { renderSearchResults } from "./modals.js";
+import { renderSearchResults, renderProfileListView, renderChannelList, renderGroupMembers } from "./modals.js";
 
 export function handle(m) {
   switch (m.type) {
@@ -26,8 +27,13 @@ export function handle(m) {
     case "saved": return onSaved(m);
     case "users": return onUsers(m.users);
     case "user_joined": return onUsers(m.users);
-    case "user_left": return onUsers(m.users);
+    case "user_left": return onUserLeft(m);
+    case "pinned_message": return onPinnedMessage(m);
     case "profile": return onProfile(m.user);
+    case "my_profiles": return onMyProfiles(m);
+    case "channel_list": return onChannelList(m);
+    case "group_members": return onGroupMembers(m);
+    case "blocked": return onBlocked(m);
     case "system": return onSystem(m);
     case "error": return toast(m.text || "خطا");
   }
@@ -35,6 +41,9 @@ export function handle(m) {
 
 function onWelcome(m) {
   state.me = m.you;
+  state.myProfiles = m.my_profiles || [];
+  state.activeProfileId = m.active_profile_id || m.you?.active_profile_id || null;
+  state.blocked = new Set(m.blocked || []);
   state.profiles = m.profiles || {};
   state.online = new Set((m.users || []).map((u) => u.id));
   (m.chats || []).forEach((c) => { state.chats[c.id] = c; });
@@ -128,18 +137,72 @@ function onSaved(m) {
   renderChats();
 }
 
+function onPinnedMessage(m) {
+  state.pinned[m.chat_id] = m.message || null;
+  if (m.chat_id === state.active) {
+    renderPinned();
+    const box = el.messages;
+    box.querySelectorAll(".bubble.pinned").forEach((b) => b.classList.remove("pinned"));
+    const pinned = state.pinned[m.chat_id];
+    if (pinned) {
+      box.querySelector(`[data-id="${pinned.id}"] .bubble`)?.classList.add("pinned");
+    }
+  }
+}
+
+function onUserLeft(m) {
+  if (m.user && m.user.id) state.profiles[m.user.id] = m.user;
+  (m.users || []).forEach((u) => { state.profiles[u.id] = u; });
+  state.online = new Set((m.users || []).map((u) => u.id));
+  renderUsers(); renderHeader();
+}
+
 function onUsers(users) {
   (users || []).forEach((u) => { state.profiles[u.id] = u; });
   state.online = new Set((users || []).map((u) => u.id));
   renderUsers(); renderHeader();
 }
 
+function onMyProfiles(m) {
+  state.myProfiles = m.profiles || [];
+  state.activeProfileId = m.active_profile_id || null;
+  // Refresh the open profile modal if it is showing the list view.
+  if (!el.profileModal.classList.contains("hidden") && el.profileEditView.classList.contains("hidden")) {
+    renderProfileListView();
+  }
+}
+
+function onChannelList(m) {
+  state.channels = m.channels || [];
+  // Refresh the open channel modal if it is showing the list view.
+  if (!el.channelModal.classList.contains("hidden") && el.channelNameWrap.classList.contains("hidden")) {
+    renderChannelList();
+  }
+}
+
 function onProfile(user) {
   if (!user) return;
   state.profiles[user.id] = user;
-  if (user.id === state.me?.id) { state.me = user; renderMe(); }
+  if (user.id === state.me?.id) {
+    state.me = user;
+    state.activeProfileId = user.active_profile_id || state.activeProfileId;
+    renderMe();
+  }
   renderUsers(); renderChats(); renderHeader();
   if (state.messages[state.active]) renderMessages();
+}
+
+function onGroupMembers(m) {
+  state.groupMembersCache[m.chat_id] = m.members || [];
+  if (m.chat_id === state.active && !el.membersModal.classList.contains("hidden")) {
+    renderGroupMembers(state.groupMembersCache[m.chat_id]);
+  }
+}
+
+function onBlocked(m) {
+  if (m.blocked) state.blocked.add(m.user_id);
+  else state.blocked.delete(m.user_id);
+  renderHeader();
 }
 
 function onSystem(m) {

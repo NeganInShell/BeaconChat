@@ -1,17 +1,19 @@
 // Profile, direct-message and group management modals.
 
 import { el, COLORS, AVATARS } from "./constants.js";
-import { state, esc, timeOf, toast } from "./state.js";
+import { state, esc, timeOf, toPersianNum, toast, renderAvatar } from "./state.js";
 import { send } from "./connection.js";
+import * as api from "./api.js";
+import { uploadFile } from "./api.js";
 import { openDM, openRoom } from "./render.js";
 
 let groupMode = "create";
 
-export function openProfile() {
-  const me = state.me; if (!me) return;
-  state.selAvatar = me.avatar; state.selColor = me.color;
-  el.profName.value = me.display_name || "";
-  el.bioInput.value = me.bio || "";
+let profileAddMode = false;
+let editingProfileId = null;
+let deleteArmed = false;
+
+function renderAvatarGrid() {
   el.avGrid.innerHTML = "";
   AVATARS.forEach((a) => {
     const b = document.createElement("button"); b.textContent = a;
@@ -19,6 +21,9 @@ export function openProfile() {
     b.onclick = () => { state.selAvatar = a; [...el.avGrid.children].forEach((c) => c.classList.remove("sel")); b.classList.add("sel"); };
     el.avGrid.appendChild(b);
   });
+}
+
+function renderColorGrid() {
   el.colorGrid.innerHTML = "";
   COLORS.forEach((c) => {
     const b = document.createElement("button"); b.style.background = c;
@@ -26,12 +31,142 @@ export function openProfile() {
     b.onclick = () => { state.selColor = c; [...el.colorGrid.children].forEach((x) => x.classList.remove("sel")); b.classList.add("sel"); };
     el.colorGrid.appendChild(b);
   });
+}
+
+function renderProfileList() {
+  const list = el.profileList; list.innerHTML = "";
+  const profiles = state.myProfiles || [];
+  profiles.forEach((p) => {
+    const li = document.createElement("li");
+    li.className = "pick-item" + (p.id === state.activeProfileId ? " sel" : "");
+    const av = document.createElement("div"); av.className = "pi-avatar";
+    renderAvatar(av, p);
+    const meta = document.createElement("span"); meta.className = "pi-name";
+    meta.textContent = p.display_name || "؟";
+    const check = document.createElement("span"); check.className = "pi-check";
+    check.textContent = p.id === state.activeProfileId ? "فعال" : "✎";
+    li.append(av, meta, check);
+    li.onclick = () => openEditProfile(p.id);
+    list.appendChild(li);
+  });
+  el.profAddBtn.disabled = profiles.length >= 10;
+}
+
+export function renderPhotoPreview() {
+  const url = state.selPhotoUrl || "";
+  renderAvatar(el.photoPreview, url ? { photo_url: url } : { avatar: state.selAvatar }, "📷");
+}
+
+export function uploadProfilePhoto() { el.photoInput.click(); }
+
+export async function onPhotoInputChange(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  if (!file.type.startsWith("image/")) { toast("فقط تصویر مجاز است"); return; }
+  try {
+    const data = await uploadFile(file);
+    if (data && data.url) {
+      state.selPhotoUrl = data.url;
+      renderPhotoPreview();
+    } else {
+      toast("آپلود عکس نشد");
+    }
+  } catch (err) {
+    toast(err.message || "آپلود عکس نشد");
+  }
+}
+
+export function clearProfilePhoto() {
+  if (!state.selPhotoUrl) { toast("عکسی برای حذف نیست"); return; }
+  state.selPhotoUrl = "";
+  renderPhotoPreview();
+}
+
+export function openProfile() {
+  const me = state.me; if (!me) return;
+  profileAddMode = false; editingProfileId = null; deleteArmed = false;
+  renderProfileList();
+  el.profTitle.textContent = "پروفایل من";
+  el.profileEditView.classList.add("hidden");
+  el.profileListView.classList.remove("hidden");
   el.profileModal.classList.remove("hidden");
 }
 
+export function openProfileAdd() {
+  if ((state.myProfiles || []).length >= 10) { toast("حداکثر ۱۰ پروفایل مجاز است"); return; }
+  profileAddMode = true; editingProfileId = null; deleteArmed = false;
+  el.profTitle.textContent = "پروفایل جدید";
+  el.profName.value = ""; el.bioInput.value = "";
+  state.selAvatar = "🦊"; state.selColor = "#7c5cff"; state.selPhotoUrl = "";
+  renderPhotoPreview();
+  renderAvatarGrid(); renderColorGrid();
+  el.profileSave.textContent = "افزودن پروفایل";
+  el.profileSwitch.classList.add("hidden");
+  el.profileDelete.classList.add("hidden");
+  el.profileDelete.textContent = "حذف";
+  el.profileListView.classList.add("hidden");
+  el.profileEditView.classList.remove("hidden");
+  el.profName.focus();
+}
+
+export function openEditProfile(profileId) {
+  const p = (state.myProfiles || []).find((x) => x.id === profileId);
+  if (!p) return;
+  profileAddMode = false; editingProfileId = profileId; deleteArmed = false;
+  el.profTitle.textContent = "ویرایش پروفایل";
+  el.profName.value = p.display_name || ""; el.bioInput.value = p.bio || "";
+  state.selAvatar = p.avatar; state.selColor = p.color; state.selPhotoUrl = p.photo_url || "";
+  renderPhotoPreview();
+  renderAvatarGrid(); renderColorGrid();
+  el.profileSave.textContent = "ذخیره";
+  el.profileSwitch.classList.toggle("hidden", p.id === state.activeProfileId);
+  el.profileDelete.classList.toggle("hidden", (state.myProfiles || []).length <= 1);
+  el.profileDelete.textContent = "حذف";
+  el.profileListView.classList.add("hidden");
+  el.profileEditView.classList.remove("hidden");
+  el.profName.focus();
+}
+
+export function renderProfileListView() {
+  renderProfileList();
+}
+
+export function backToProfileList() {
+  renderProfileList();
+  el.profileEditView.classList.add("hidden");
+  el.profileListView.classList.remove("hidden");
+}
+
 export function saveProfile() {
-  send({ type: "profile-update", display_name: el.profName.value.trim(),
-         bio: el.bioInput.value, avatar: state.selAvatar, color: state.selColor });
+  const name = el.profName.value.trim();
+  if (!name) { toast("نام نمایش را وارد کن"); return; }
+  const payload = { display_name: name, bio: el.bioInput.value, avatar: state.selAvatar, color: state.selColor, photo_url: state.selPhotoUrl };
+  if (profileAddMode) {
+    send({ type: "profile-add", ...payload });
+  } else {
+    send({ type: "profile-update", profile_id: editingProfileId, ...payload });
+  }
+  el.profileModal.classList.add("hidden");
+}
+
+export function switchProfile() {
+  if (!editingProfileId || editingProfileId === state.activeProfileId) return;
+  send({ type: "profile-switch", profile_id: editingProfileId });
+  el.profileModal.classList.add("hidden");
+}
+
+export function deleteProfile() {
+  if (!editingProfileId) return;
+  if (!deleteArmed) {
+    deleteArmed = true;
+    el.profileDelete.textContent = "تأیید حذف؟";
+    setTimeout(() => { deleteArmed = false; el.profileDelete.textContent = "حذف"; }, 3000);
+    return;
+  }
+  deleteArmed = false;
+  el.profileDelete.textContent = "حذف";
+  send({ type: "profile-delete", profile_id: editingProfileId });
   el.profileModal.classList.add("hidden");
 }
 
@@ -98,6 +233,30 @@ export function submitGroup() {
   el.groupModal.classList.add("hidden");
 }
 
+// ---- password modal ----
+
+export function openPasswordModal() {
+  el.pwCurrent.value = ""; el.pwNew.value = ""; el.pwConfirm.value = "";
+  el.passwordModal.classList.remove("hidden");
+  el.pwCurrent.focus();
+}
+
+export async function savePassword() {
+  const current = el.pwCurrent.value;
+  const newPassword = el.pwNew.value;
+  const confirm = el.pwConfirm.value;
+  if (!current) { toast("رمز فعلی را وارد کن"); return; }
+  if (newPassword.length < 8) { toast("رمز جدید باید حداقل ۸ کاراکتر باشد"); return; }
+  if (newPassword !== confirm) { toast("تکرار رمز جدید با رمز جدید مطابقت ندارد"); return; }
+  try {
+    await api.changePassword(current, newPassword);
+    el.passwordModal.classList.add("hidden");
+    toast("رمز تغییر کرد ✅");
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
 // ---- search modal ----
 
 export function openSearchModal() {
@@ -122,7 +281,7 @@ export function renderSearchResults(messages) {
   messages.forEach((m) => {
     const li = document.createElement("li"); li.className = "pick-item";
     const p = state.profiles[m.sender] || {};
-    li.innerHTML = `<span class="pi-name">${p.display_name || "؟"}: ${esc(m.text || (m.media ? "پیوست" : ""))}</span><span class="pi-check">${timeOf(m.created_at)}</span>`;
+    li.innerHTML = `<span class="pi-name">${esc(p.display_name || "؟")}: ${esc(m.text || (m.media ? "پیوست" : ""))}</span><span class="pi-check">${timeOf(m.created_at)}</span>`;
     li.onclick = () => {
       el.searchModal.classList.add("hidden");
       openRoom(m.chat_id);
@@ -166,4 +325,116 @@ export function submitForward() {
          forward_from: state.forwardMsg?.id || null });
   el.forwardModal.classList.add("hidden");
   state.forwardTarget = null;
+}
+
+// ---- channel modal ----
+
+let channelCreateMode = false;
+
+export function openChannelModal() {
+  channelCreateMode = false;
+  el.channelTitle.textContent = "کانال‌ها";
+  el.channelNameWrap.classList.add("hidden");
+  el.channelSubmit.classList.add("hidden");
+  el.channelCreateBtn.classList.remove("hidden");
+  renderChannelList();
+  send({ type: "channel-list" });
+  el.channelModal.classList.remove("hidden");
+}
+
+export function renderChannelList() {
+  const list = el.channelList; list.innerHTML = "";
+  const channels = state.channels || [];
+  if (!channels.length) {
+    list.innerHTML = '<li class="pick-item">هنوز کانالی ساخته نشده</li>';
+    return;
+  }
+  channels.forEach((c) => {
+    const li = document.createElement("li"); li.className = "pick-item";
+    const meta = document.createElement("div"); meta.className = "pi-name";
+    meta.innerHTML = `<span>📢 ${esc(c.name)}</span><span class="pi-sub">${toPersianNum(c.followers)} دنبال‌کننده</span>`;
+    const btn = document.createElement("button"); btn.className = "channel-item-btn";
+    btn.textContent = c.subscribed ? "ترک" : "دنبال کردن";
+    btn.onclick = (e) => { e.stopPropagation(); toggleChannel(c); };
+    li.append(meta, btn);
+    li.onclick = () => { if (c.subscribed) { el.channelModal.classList.add("hidden"); openRoom(c.id); } };
+    list.appendChild(li);
+  });
+}
+
+export function toggleChannel(c) {
+  send({ type: c.subscribed ? "channel-unsubscribe" : "channel-subscribe", chat_id: c.id });
+}
+
+export function channelCreateStart() {
+  channelCreateMode = true;
+  el.channelTitle.textContent = "ساخت کانال";
+  el.channelNameWrap.classList.remove("hidden");
+  el.channelName.value = "";
+  el.channelSubmit.classList.remove("hidden");
+  el.channelCreateBtn.classList.add("hidden");
+  renderChannelList();
+  el.channelName.focus();
+}
+
+export function channelCreateSubmit() {
+  const name = el.channelName.value.trim();
+  if (!name) { toast("نام کانال را وارد کن"); return; }
+  send({ type: "channel-create", name });
+  el.channelModal.classList.add("hidden");
+}
+
+export function channelCreateCancel() {
+  channelCreateMode = false;
+  el.channelNameWrap.classList.add("hidden");
+  el.channelSubmit.classList.add("hidden");
+  el.channelCreateBtn.classList.remove("hidden");
+  el.channelTitle.textContent = "کانال‌ها";
+  renderChannelList();
+  el.channelName.value = "";
+}
+
+// ---- group members modal ----
+
+export function openMembersModal() {
+  const r = state.chats[state.active];
+  if (!r || r.type !== "group") return;
+  renderGroupMembers(state.groupMembersCache[state.active] || []);
+  el.membersModal.classList.remove("hidden");
+  send({ type: "group-members", chat_id: state.active });
+}
+
+export function renderGroupMembers(members) {
+  const list = el.membersList; list.innerHTML = "";
+  const r = state.chats[state.active];
+  const myRole = r?.role;
+  if (!members.length) { list.innerHTML = '<li class="pick-item">هنوز عضوی نیست</li>'; return; }
+  members.forEach((m) => {
+    const li = document.createElement("li"); li.className = "pick-item";
+    const av = document.createElement("div"); av.className = "c-avatar";
+    av.style.background = (m.color || "#7c5cff") + "22";
+    renderAvatar(av, m);
+    const meta = document.createElement("div"); meta.className = "pi-name";
+    const nm = document.createElement("span"); nm.textContent = m.display_name || "؟";
+    const sub = document.createElement("span"); sub.className = "pi-sub";
+    const roleLabel = m.role === "owner" ? "مالک" : m.role === "admin" ? "ادمین" : "عضو";
+    sub.textContent = `@${m.username || "؟"} · ${roleLabel}`;
+    meta.append(nm, sub);
+    li.append(av, meta);
+    if (myRole === "owner" && m.role !== "owner" && m.user_id !== state.me?.id) {
+      const btn = document.createElement("button"); btn.className = "channel-item-btn";
+      btn.textContent = m.role === "admin" ? "حذف ادمین" : "ادمین کن";
+      btn.title = m.role === "admin" ? "حذف ادمین" : "افزودن به ادمین‌ها";
+      btn.onclick = (e) => { e.stopPropagation(); toggleMemberAdmin(m); };
+      li.appendChild(btn);
+    }
+    list.appendChild(li);
+  });
+}
+
+function toggleMemberAdmin(m) {
+  const makeAdmin = m.role !== "admin";
+  send({ type: makeAdmin ? "group-grant-admin" : "group-revoke-admin", chat_id: state.active, username: m.username });
+  // Refresh the member list after the change propagates.
+  send({ type: "group-members", chat_id: state.active });
 }

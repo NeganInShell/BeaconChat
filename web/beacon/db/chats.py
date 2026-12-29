@@ -74,6 +74,18 @@ def unblock_user(blocker_id, blocked_id):
         con.close()
 
 
+def blocked_users(user_id):
+    """Ids of users blocked by or blocking this user."""
+    con = connect()
+    rows = con.execute("SELECT blocker_id,blocked_id FROM blocks WHERE blocker_id=? OR blocked_id=?",
+                      (user_id, user_id)).fetchall()
+    con.close()
+    out = set()
+    for r in rows:
+        out.add(r["blocked_id"] if r["blocker_id"] == user_id else r["blocker_id"])
+    return sorted(out)
+
+
 def chat_summaries(user_id, profiles):
     con = connect()
     rows = con.execute(
@@ -84,8 +96,11 @@ def chat_summaries(user_id, profiles):
     for r in rows:
         cid = r["id"]
         last = con.execute(
-            "SELECT msg.text,msg.media_json,msg.created_at,msg.sender_id,u.display_name FROM messages msg "
-            "JOIN users u ON u.id=msg.sender_id WHERE msg.chat_id=? AND msg.deleted_all=0 "
+            "SELECT msg.text,msg.media_json,msg.created_at,msg.sender_id,"
+            "COALESCE(p.display_name, u.display_name) AS display_name "
+            "FROM messages msg JOIN users u ON u.id=msg.sender_id "
+            "LEFT JOIN user_profiles p ON p.id=u.active_profile_id "
+            "WHERE msg.chat_id=? AND msg.deleted_all=0 "
             "AND NOT EXISTS(SELECT 1 FROM deleted_for_user d WHERE d.message_id=msg.id AND d.user_id=?) "
             "ORDER BY msg.created_at DESC LIMIT 1", (cid, user_id)).fetchone()
         unread = con.execute(
@@ -166,6 +181,78 @@ def create_group(owner_id, name, member_ids, profiles):
     return cid
 
 
+def create_channel(owner_id, name, profiles):
+    name = (name or "کانال").strip()[:40] or "کانال"
+    cid = "chan:" + uid()[:12]
+    now = time.time()
+    with write_lock:
+        con = connect()
+        con.execute("INSERT INTO chats(id,type,name,owner_id,created_at) VALUES(?,'channel',?,?,?)",
+                    (cid, name, owner_id, now))
+        con.execute("INSERT INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,'owner',?)",
+                    (cid, owner_id, now))
+        con.commit()
+        con.close()
+    return cid
+
+
+def subscribe_channel(chat_id, user_id):
+    chat = get_chat(chat_id)
+    if not chat or chat["type"] != "channel":
+        raise ValueError("این گفتگو کانال نیست")
+    if member_role(chat_id, user_id):
+        return False
+    with write_lock:
+        con = connect()
+        con.execute("INSERT INTO chat_members(chat_id,user_id,role,joined_at) VALUES(?,?,'member',?)",
+                    (chat_id, user_id, time.time()))
+        con.commit()
+        con.close()
+    return True
+
+
+def unsubscribe_channel(chat_id, user_id):
+    chat = get_chat(chat_id)
+    if not chat or chat["type"] != "channel":
+        raise ValueError("این گفتگو کانال نیست")
+    role = member_role(chat_id, user_id)
+    if not role:
+        return {"removed": False, "deleted_channel": False}
+    deleted_channel = role == "owner"
+    with write_lock:
+        con = connect()
+        con.execute("DELETE FROM chat_members WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+        if deleted_channel:
+            con.execute("DELETE FROM chats WHERE id=?", (chat_id,))
+        con.commit()
+        con.close()
+    return {"removed": True, "deleted_channel": deleted_channel}
+
+
+def list_channels(user_id):
+    con = connect()
+    rows = con.execute(
+        "SELECT c.id, c.name, c.owner_id, c.created_at, "
+        "COUNT(cm.user_id) AS followers, "
+        "EXISTS(SELECT 1 FROM chat_members s WHERE s.chat_id=c.id AND s.user_id=?) AS subscribed "
+        "FROM chats c LEFT JOIN chat_members cm ON cm.chat_id=c.id "
+        "WHERE c.type='channel' GROUP BY c.id ORDER BY c.created_at DESC",
+        (user_id,)).fetchall()
+    con.close()
+    return [{
+        "id": r["id"], "name": r["name"], "owner_id": r["owner_id"],
+        "followers": r["followers"], "subscribed": bool(r["subscribed"]),
+        "created_at": r["created_at"],
+    } for r in rows]
+
+
+def channel_follower_count(chat_id):
+    con = connect()
+    row = con.execute("SELECT COUNT(*) FROM chat_members WHERE chat_id=?", (chat_id,)).fetchone()
+    con.close()
+    return row[0]
+
+
 def add_member(chat_id, actor_id, target_id, profiles):
     chat = get_chat(chat_id)
     if not chat or chat["type"] != "group" or not is_admin(chat_id, actor_id):
@@ -195,7 +282,8 @@ def leave_or_remove(chat_id, actor_id, target_id=None):
         con = connect()
         con.execute("DELETE FROM chat_members WHERE chat_id=? AND user_id=?", (chat_id, target))
         if role == "owner":
-            nxt = con.execute("SELECT user_id FROM chat_members WHERE chat_id=? ORDER BY joined_at LIMIT 1",
+            nxt = con.execute("SELECT user_id FROM chat_members WHERE chat_id=? ORDER BY "
+                              "CASE role WHEN 'admin' THEN 0 ELSE 1 END, joined_at LIMIT 1",
                               (chat_id,)).fetchone()
             if nxt:
                 con.execute("UPDATE chats SET owner_id=? WHERE id=?", (nxt["user_id"], chat_id))
@@ -206,6 +294,55 @@ def leave_or_remove(chat_id, actor_id, target_id=None):
         con.commit()
         con.close()
     return target
+
+
+def set_group_admin(chat_id, actor_id, target_id, make_admin):
+    """Grant/revoke admin for a group member. Owner-only. Owner is immutable."""
+    chat = get_chat(chat_id)
+    if not chat or chat["type"] != "group":
+        raise ValueError("این گفتگو گروه نیست")
+    if member_role(chat_id, actor_id) != "owner":
+        raise ValueError("فقط مالک گروه می‌تواند نقش ادمین را تغییر دهد")
+    role = member_role(chat_id, target_id)
+    if not role:
+        raise ValueError("این کاربر در گروه عضو نیست")
+    if role == "owner":
+        raise ValueError("مالک گروه را نمی‌توان به ادمین تغییر داد")
+    if make_admin and role == "admin":
+        return False
+    if not make_admin and role != "admin":
+        raise ValueError("این کاربر ادمین نیست")
+    with write_lock:
+        con = connect()
+        con.execute("UPDATE chat_members SET role=? WHERE chat_id=? AND user_id=?",
+                    ("admin" if make_admin else "member", chat_id, target_id))
+        con.commit()
+        con.close()
+    return True
+
+
+def group_members(chat_id, profiles):
+    """Members of a group with roles, ordered owner > admin > member, then joined_at."""
+    con = connect()
+    rows = con.execute(
+        "SELECT cm.user_id, cm.role, cm.joined_at FROM chat_members cm "
+        "WHERE cm.chat_id=? ORDER BY CASE cm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, cm.joined_at ASC",
+        (chat_id,)).fetchall()
+    con.close()
+    out = []
+    for r in rows:
+        u = profiles.get(r["user_id"])
+        out.append({
+            "user_id": r["user_id"],
+            "role": r["role"],
+            "username": u["username"] if u else "",
+            "display_name": u["display_name"] if u else "؟",
+            "avatar": u["avatar"] if u else "👤",
+            "color": u["color"] if u else "#7c5cff",
+            "photo_url": u.get("photo_url", "") if u else "",
+            "joined_at": r["joined_at"],
+        })
+    return out
 
 
 def set_read(chat_id, user_id, up_to):

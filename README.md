@@ -54,7 +54,7 @@ http://IP-LAN:8080         # برای بقیه توی شبکه (IP توی خرو
 ```
 
 > دو پورت استفاده میشه: **۸۰۸۰** صفحه + آپلود (HTTP) و **۸۷۶۵** ریل‌تایم (WebSocket).
-> اجرای دستی: `pip install -r requirements.txt && python3 server_ws.py`
+> اجرای دستی: `pip install -r requirements.txt && python3 -m beacon.app_main`
 
 ---
 
@@ -64,7 +64,7 @@ http://IP-LAN:8080         # برای بقیه توی شبکه (IP توی خرو
 ┌──────────────────────────────────────────────┐
 │              شبکه محلی (LAN / WiFi)            │
 │                                                │
-│   💻 سرور Beacon Chat (web/server_ws.py)       │
+│   💻 سرور Beacon Chat (web/beacon/)            │
 │      ├─ Flask  :8080  (صفحه + آپلود فایل)      │
 │      └─ WebSocket :8765 (ریل‌تایم)             │
 │                                                │
@@ -74,16 +74,24 @@ http://IP-LAN:8080         # برای بقیه توی شبکه (IP توی خرو
 
 پروتکل روی WebSocket بصورت JSON هست:
 
-- **کلاینت → سرور:** `join` / `message` / `edit` / `delete` / `typing` / `dm-open` / `group-create` / `group-add` / `group-leave` / `profile-update`
-- **سرور → کلاینت:** `welcome` / `rooms` / `message` / `edited` / `deleted` / `typing` / `users` / `user_joined` / `user_left` / `profile` / `system`
+- **کلاینت → سرور:** `history` / `message` / `edit` / `delete` / `react` / `read` / `typing` / `search` / `save` / `unsave` / `dm-open` / `group-create` / `group-add` / `group-remove` / `group-leave` / `chat-flags` / `profile-update` / `block` / `unblock`
+- **سرور → کلاینت:** `welcome` / `chat_list` / `history` / `message` / `edited` / `deleted` / `reaction` / `read` / `typing` / `search` / `saved` / `users` / `user_joined` / `user_left` / `profile` / `blocked` / `system` / `error`
 
-پایگاه‌داده (`chat.db`، SQLite) شامل سه جدول هست:
+پایگاه‌داده (`chat.db`، SQLite) شامل این جداول هست:
 
 | جدول | کاربرد |
 |------|--------|
-| `profiles` | نام ← آواتار، رنگ، بیوگرافی (پایدار) |
-| `rooms` | روم‌ها (DM / گروه) + لیست اعضا |
-| `messages` | همه پیام‌ها با شناسه، اتاق، فرستنده، مدیا، وضعیت ویرایش/حذف |
+| `users` | نام کاربری، نام نمایش، رمز هش‌شده، آواتار، رنگ، بیوگرافی |
+| `sessions` | نشست‌های فعلی (token هش‌شده) |
+| `chats` | چت‌ها (DM / گروه / global) + وضعیت پین و بی‌صدا |
+| `chat_members` | اعضای هر چت + نقش + آخرین خواندن |
+| `messages` | پیام‌ها (شناسه، چت، فرستنده، متن، مدیا، ویرایش/حذف، واکنش، ریپلای) |
+| `deleted_for_user` | پیام‌هایی که برای هر کاربر حذف‌شده‌اند |
+| `reactions` | واکنش‌ها روی پیام‌ها |
+| `attachments` | فایل‌های آپلود شده (مدیا) |
+| `blocks` | بلو‌ها (بین دو کاربر) |
+| `settings` | تنظیمات وضعیت کاربر در چت‌ها |
+| `saved` | پیام‌های ذخیره‌شده توسط کاربر |
 
 ---
 
@@ -92,15 +100,28 @@ http://IP-LAN:8080         # برای بقیه توی شبکه (IP توی خرو
 ```
 BeaconChat/
 ├── web/
-│   ├── server_ws.py      # سرور یکپارچه: Flask (HTTP+آپلود) + WebSocket
-│   ├── requirements.txt  # پیش‌نیازها
-│   ├── install.sh        # اینستالر خودکار
-│   ├── uploads/          # فایل‌های آپلود شده (خودکار ساخته میشه)
-│   ├── chat.db           # پایگاه‌داده (خودکار ساخته میشه)
+│   ├── beacon/              # بک‌اند اصلی (پکیج)
+│   │   ├── app_main.py      # راه‌اندازی: HTTP + WebSocket
+│   │   ├── config.py        # تنظیمات ثابت
+│   │   ├── database.py      # (قدیمی، منسوخ)
+│   │   ├── delivery.py      # ارسال پیام به کاربران
+│   │   ├── http_api.py      # Flask: صفحات، آپلود، API احراز هویت
+│   │   ├── realtime.py      # سرور WebSocket + هندلر‌های inbound
+│   │   ├── security.py      # Rate-limit و هش کردن
+│   │   ├── state.py         # وضعیت سرور (اتصالات آنلاین)
+│   │   ├── db/              # لایه پایگاه‌داده (users، chats، messages، core)
+│   │   └── ws_handlers/     # هندلر‌های WS (chats، messages، profiles، dispatcher)
+│   ├── server_ws.py         # launcher سازگار با نسخه‌های قدیمی
+│   ├── requirements.txt     # پیش‌نیازها
+│   ├── install.sh           # اینستالر خودکار
+│   ├── uploads/             # فایل‌های آپلود شده (خودکار ساخته میشه)
+│   ├── chat.db              # پایگاه‌داده (خودکار ساخته میشه)
 │   └── static/
-│       ├── index.html    # ساختار صفحه
-│       ├── styles.css    # تم نئون/گلسمورفیسم + مودال‌ها + مدیا
-│       └── app.js        # منطق روم‌ها، DM، گروه، مدیا، ادیت/حذف، پروفایل
+│       ├── index.html       # ساختار صفحه
+│       ├── css/             # base / layout / chat / overlays
+│       ├── js/              # ماژول‌های فرانت‌اند (ES modules)
+│       ├── app.js           # (قدیمی، دست‌نخورده)
+│       └── styles.css       # (قدیمی، دست‌نخورده)
 ├── README.md
 └── .gitignore
 ```

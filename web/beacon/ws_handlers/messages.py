@@ -52,9 +52,34 @@ async def handle_history(ws, user, msg):
 
 async def handle_search(ws, user, msg):
     chat_id = msg.get("chat_id")
+    if chat_id == "saved":
+        items = db_msg.saved_search(user["id"], msg.get("query"), msg.get("limit"), _profiles())
+        await send_obj(ws, {"type": "search", "chat_id": "saved", "messages": items})
+        return
     _require_write(user, chat_id)
     items = db_msg.search_messages(chat_id, user["id"], msg.get("query"), msg.get("limit"), _profiles())
     await send_obj(ws, {"type": "search", "chat_id": chat_id, "messages": items})
+
+
+async def handle_message_pin(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    m = db_msg.pin_message(chat_id, msg.get("id"), user["id"], _profiles())
+    await send_to_chat(chat_id, {"type": "pinned_message", "chat_id": chat_id, "message": m})
+
+
+async def handle_message_unpin(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    db_msg.unpin_message(chat_id, user["id"])
+    await send_to_chat(chat_id, {"type": "pinned_message", "chat_id": chat_id, "message": None})
+
+
+async def handle_pinned_get(ws, user, msg):
+    chat_id = msg.get("chat_id")
+    _require_write(user, chat_id)
+    m = db_msg.pinned_message(chat_id, user["id"], _profiles())
+    await send_obj(ws, {"type": "pinned_message", "chat_id": chat_id, "message": m})
 
 
 async def handle_save(ws, user, msg):
@@ -100,6 +125,9 @@ async def handle_delete(ws, user, msg):
         await send_obj(ws, {"type": "deleted", **event})
     else:
         await send_to_chat(chat_id, {"type": "deleted", **event})
+        if db_msg.get_pinned_id(chat_id) == msg.get("id"):
+            db_msg.clear_pin(chat_id)
+            await send_to_chat(chat_id, {"type": "pinned_message", "chat_id": chat_id, "message": None})
     await push_chat_lists([user["id"]], _profiles())
 
 
@@ -113,7 +141,9 @@ async def handle_react(ws, user, msg):
 async def handle_read(ws, user, msg):
     chat_id = msg.get("chat_id")
     _require_write(user, chat_id)
+    import time as _time
     up_to = float(msg.get("up_to") or 0)
+    up_to = min(max(up_to, 0.0), _time.time())
     set_read(chat_id, user["id"], up_to)
     await send_to_chat(chat_id, {"type": "read", "chat_id": chat_id,
                                  "user_id": user["id"], "up_to": up_to}, exclude_user=user["id"])

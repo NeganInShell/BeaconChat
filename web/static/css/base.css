@@ -86,3 +86,40 @@ ul { list-style: none; }
 .auth-tab { flex: 1; padding: 10px; border-radius: 12px; border: 1px solid var(--stroke); background: var(--glass); color: var(--muted); cursor: pointer; font-size: 14px; font-weight: 700; transition: background .2s, color .2s; }
 .auth-tab.sel { color: #fff; border-color: rgba(124,92,255,.6); background: linear-gradient(90deg, rgba(124,92,255,.35), rgba(0,229,255,.18)); }
 .auth-error { margin-top: 12px; color: var(--bad); font-size: 13px; background: rgba(255,84,112,.12); border: 1px solid rgba(255,84,112,.35); border-radius: 10px; padding: 8px 12px; }
+
+/* ---------- Sidebar footer & small buttons ---------- */
+.me-footer { display: flex; gap: 8px; padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--stroke); }
+.btn-ghost.sm { flex: 1; padding: 9px 10px; font-size: 15px; border-radius: 10px; }
+
+/* ---------- Composer row & reply bar inside composer ---------- */
+.composer { flex-direction: column; gap: 8px; }
+.composer-row { display: flex; gap: 10px; align-items: center; }
+.composer-row #msgInput { flex: 1; }
+.reply-bar { margin: 0; }
+
+/* ---------- Light theme ------ */
+[data-theme="light"] {
+  --bg: #f2f3fa;
+  --bg2: #e7e9f4;
+  --glass: rgba(255, 255, 255, 0.72);
+  --glass-strong: rgba(255, 255, 255, 0.92);
+  --stroke: rgba(30, 30, 70, 0.14);
+  --text: #1b1d33;
+  --muted: #5a607e;
+  --shadow: 0 10px 30px rgba(30, 30, 80, 0.14);
+}
+[data-theme="light"] .bg {
+  background:
+    radial-gradient(1200px 800px at 80% -10%, #e3d9ff 0%, transparent 60%),
+    radial-gradient(900px 700px at 0% 110%, #d5f1fa 0%, transparent 55%),
+    linear-gradient(180deg, var(--bg), var(--bg2));
+}
+[data-theme="light"] .orb { opacity: .35; mix-blend-mode: normal; }
+[data-theme="light"] .grid-overlay {
+  background-image: linear-gradient(rgba(30,30,70,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(30,30,70,.05) 1px, transparent 1px);
+}
+[data-theme="light"] .modal { background: rgba(20, 20, 50, 0.35); }
+[data-theme="light"] .lightbox { background: rgba(20, 20, 50, 0.6); }
+[data-theme="light"] .btn-ghost.danger { color: #d33d52; }
+[data-theme="light"] .btn-ghost.danger:hover { background: rgba(211, 61, 82, 0.1); }
+[data-theme="light"] .color-grid button.sel { border-color: #1b1d33; box-shadow: 0 0 0 2px rgba(27,29,51,.25); }

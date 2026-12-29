@@ -17,6 +17,8 @@ export const register = (username, display_name, password) => api("/api/register
 export const login = (username, password) => api("/api/login", { username, password });
 export const setupPassword = (username, password) => api("/api/setup-password", { username, password });
 export const logout = () => api("/api/logout", {});
+export const logoutAll = () => api("/api/logout-all", {});
+export const changePassword = (current, newPassword) => api("/api/change-password", { current, new: newPassword });
 export const me = () => api("/api/me");
 
 export function uploadFile(file, onProgress) {

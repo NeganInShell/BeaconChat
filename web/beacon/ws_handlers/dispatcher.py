@@ -2,6 +2,7 @@
 
 from ..delivery import send_obj
 from ..security import RateLimiter
+from . import channels as channel_handlers
 from . import chats as chat_handlers
 from . import messages as msg_handlers
 from . import profiles as profile_handlers
@@ -15,6 +16,9 @@ HANDLERS = {
     "read": msg_handlers.handle_read,
     "typing": msg_handlers.handle_typing,
     "search": msg_handlers.handle_search,
+    "message-pin": msg_handlers.handle_message_pin,
+    "message-unpin": msg_handlers.handle_message_unpin,
+    "pinned-get": msg_handlers.handle_pinned_get,
     "save": msg_handlers.handle_save,
     "unsave": msg_handlers.handle_unsave,
     "dm-open": chat_handlers.handle_dm_open,
@@ -23,7 +27,19 @@ HANDLERS = {
     "group-remove": chat_handlers.handle_group_remove,
     "group-leave": chat_handlers.handle_group_leave,
     "chat-flags": chat_handlers.handle_chat_flags,
+    "group-grant-admin": chat_handlers.handle_group_grant_admin,
+    "group-revoke-admin": chat_handlers.handle_group_revoke_admin,
+    "group-members": chat_handlers.handle_group_members,
     "profile-update": profile_handlers.handle_profile_update,
+    "profile-add": profile_handlers.handle_profile_add,
+    "profile-switch": profile_handlers.handle_profile_switch,
+    "profile-delete": profile_handlers.handle_profile_delete,
+    "channel-create": channel_handlers.handle_channel_create,
+    "channel-subscribe": channel_handlers.handle_channel_subscribe,
+    "channel-unsubscribe": channel_handlers.handle_channel_unsubscribe,
+    "channel-list": channel_handlers.handle_channel_list,
+    "block": chat_handlers.handle_block,
+    "unblock": chat_handlers.handle_unblock,
 }
 
 limiter = RateLimiter()
@@ -32,7 +48,9 @@ limiter = RateLimiter()
 async def route(ws, user, msg):
     if not isinstance(msg, dict):
         return
-    if not limiter.allow(user["id"]):
+    mtype = msg.get("type", "")
+    # Typing indicators are high-frequency and carry no data; exempt from the limiter.
+    if mtype != "typing" and not limiter.allow(user["id"]):
         await send_obj(ws, {"type": "error", "text": "خیلی سریع درخواست میفرستی، کمی صبر کن"})
         return
     handler = HANDLERS.get(msg.get("type", ""))

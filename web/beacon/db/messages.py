@@ -5,7 +5,7 @@ import time
 
 from ..config import MAX_HISTORY_PAGE, MAX_TEXT
 from ..state import uid
-from .chats import is_admin, member_role
+from .chats import get_chat, is_admin, member_role
 from .core import connect, write_lock
 
 
@@ -19,7 +19,7 @@ def row_to_message(row, profiles, reactions=None):
     return {
         "id": row["id"], "chat_id": row["chat_id"], "sender": row["sender_id"],
         "sender_name": p.get("display_name", "؟"), "avatar": p.get("avatar", "👤"),
-        "color": p.get("color", "#7c5cff"),
+        "color": p.get("color", "#7c5cff"), "photo_url": p.get("photo_url", ""),
         "text": "" if row["deleted_all"] else row["text"],
         "media": None if row["deleted_all"] else (json.loads(row["media_json"]) if row["media_json"] else None),
         "reply_to": row["reply_to"], "forward_from": row["forward_from"],
@@ -139,16 +139,40 @@ def toggle_reaction(chat_id, msg_id, user_id, emoji, profiles):
     return {"id": msg_id, "chat_id": chat_id, "reactions": reactions_for(msg_id)}
 
 
+def _cursor(before):
+    if before is None:
+        return None
+    if isinstance(before, dict):
+        try:
+            at = float(before.get("at") or 0)
+        except (TypeError, ValueError):
+            return None
+        cid = str(before.get("id") or "")
+        return (at, cid or None)
+    try:
+        return (float(before), None)
+    except (TypeError, ValueError):
+        return None
+
+
 def history(chat_id, user_id, profiles, before=None, limit=MAX_HISTORY_PAGE):
     limit = max(1, min(int(limit or MAX_HISTORY_PAGE), MAX_HISTORY_PAGE))
     clause, args = _visible_clause(user_id)
-    if before:
-        sql = ("SELECT m.* FROM messages m WHERE m.chat_id=? AND m.created_at<? AND " + clause +
-               " ORDER BY m.created_at DESC LIMIT ?")
-        args = [chat_id, float(before), user_id, limit + 1]
+    cursor = _cursor(before)
+    if cursor:
+        at, cid = cursor
+        if cid:
+            sql = ("SELECT m.* FROM messages m WHERE m.chat_id=? AND "
+                   "(m.created_at<? OR (m.created_at=? AND m.id<?)) AND " + clause +
+                   " ORDER BY m.created_at DESC, m.id DESC LIMIT ?")
+            args = [chat_id, at, at, cid, user_id, limit + 1]
+        else:
+            sql = ("SELECT m.* FROM messages m WHERE m.chat_id=? AND m.created_at<? AND " + clause +
+                   " ORDER BY m.created_at DESC, m.id DESC LIMIT ?")
+            args = [chat_id, at, user_id, limit + 1]
     else:
         sql = ("SELECT m.* FROM messages m WHERE m.chat_id=? AND " + clause +
-               " ORDER BY m.created_at DESC LIMIT ?")
+               " ORDER BY m.created_at DESC, m.id DESC LIMIT ?")
         args = [chat_id, user_id, limit + 1]
     con = connect()
     rows = con.execute(sql, args).fetchall()
@@ -156,7 +180,7 @@ def history(chat_id, user_id, profiles, before=None, limit=MAX_HISTORY_PAGE):
     has_more = len(rows) > limit
     rows = rows[:limit]
     out = [row_to_message(r, profiles, reactions_for(r["id"])) for r in reversed(rows)]
-    next_before = out[0]["created_at"] if out and has_more else None
+    next_before = {"at": out[0]["created_at"], "id": out[0]["id"]} if out and has_more else None
     return out, has_more, next_before
 
 
@@ -173,6 +197,10 @@ def message_context(msg_id, user_id, profiles):
     return row_to_message(row, profiles) if ok else None
 
 
+def _escape_like(s):
+    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def search_messages(chat_id, user_id, query, limit, profiles):
     query = (query or "").strip()
     if not query:
@@ -181,10 +209,102 @@ def search_messages(chat_id, user_id, query, limit, profiles):
     clause, args = _visible_clause(user_id)
     con = connect()
     rows = con.execute(
-        "SELECT m.* FROM messages m WHERE m.chat_id=? AND m.text LIKE ? AND " + clause +
-        " ORDER BY m.created_at DESC LIMIT ?", [chat_id, "%" + query + "%", *args, limit]).fetchall()
+        "SELECT m.* FROM messages m WHERE m.chat_id=? AND m.text LIKE ? ESCAPE '\\' AND " + clause +
+        " ORDER BY m.created_at DESC, m.id DESC LIMIT ?",
+        [chat_id, "%" + _escape_like(query) + "%", *args, limit]).fetchall()
     con.close()
     return [row_to_message(r, profiles, reactions_for(r["id"])) for r in rows]
+
+
+def saved_search(user_id, query, limit, profiles):
+    query = (query or "").strip()
+    if not query:
+        return []
+    limit = max(1, min(int(limit or 50), 50))
+    clause, args = _visible_clause(user_id)
+    con = connect()
+    rows = con.execute(
+        "SELECT m.* FROM saved s JOIN messages m ON m.id=s.message_id "
+        "WHERE s.user_id=? AND m.text LIKE ? ESCAPE '\\' AND " + clause +
+        " ORDER BY m.created_at DESC, m.id DESC LIMIT ?",
+        [user_id, "%" + _escape_like(query) + "%", *args, limit]).fetchall()
+    con.close()
+    return [row_to_message(r, profiles, reactions_for(r["id"])) for r in rows]
+
+
+def get_pinned_id(chat_id):
+    con = connect()
+    row = con.execute("SELECT message_id FROM pinned_messages WHERE chat_id=?", (chat_id,)).fetchone()
+    con.close()
+    return row["message_id"] if row else None
+
+
+def pinned_message(chat_id, user_id, profiles):
+    mid = get_pinned_id(chat_id)
+    if not mid:
+        return None
+    row = get_message(mid)
+    if not row or row["deleted_all"]:
+        return None
+    clause, args = _visible_clause(user_id)
+    con = connect()
+    ok = con.execute("SELECT 1 FROM messages m WHERE m.id=? AND " + clause,
+                     [mid, *args]).fetchone()
+    con.close()
+    if not ok:
+        return None
+    return row_to_message(row, profiles, reactions_for(mid))
+
+
+def pin_message(chat_id, msg_id, actor_id, profiles):
+    chat = get_chat(chat_id)
+    if not chat:
+        raise ValueError("گفتگو پیدا نشد")
+    if chat["type"] != "global":
+        role = member_role(chat_id, actor_id)
+        if role is None:
+            raise ValueError("دسترسی به این گفتگو نداری")
+        if chat["type"] in ("group", "channel") and role not in ("owner", "admin"):
+            raise ValueError("فقط مالک یا ادمین می‌تواند پیام را پین کند")
+    row = get_message(msg_id)
+    if not row or row["chat_id"] != chat_id or row["deleted_all"]:
+        raise ValueError("پیام پیدا نشد")
+    clause, args = _visible_clause(actor_id)
+    con = connect()
+    ok = con.execute("SELECT 1 FROM messages m WHERE m.id=? AND " + clause,
+                     [msg_id, *args]).fetchone()
+    con.close()
+    if not ok:
+        raise ValueError("پیام پیدا نشد")
+    with write_lock:
+        con = connect()
+        con.execute("INSERT OR REPLACE INTO pinned_messages(chat_id, message_id, created_at) VALUES(?,?,?)",
+                    (chat_id, msg_id, time.time()))
+        con.commit()
+        con.close()
+    return pinned_message(chat_id, actor_id, profiles)
+
+
+def unpin_message(chat_id, actor_id):
+    chat = get_chat(chat_id)
+    if chat:
+        if chat["type"] == "dm" and member_role(chat_id, actor_id) is None:
+            raise ValueError("دسترسی به این گفتگو نداری")
+        if chat["type"] in ("group", "channel") and member_role(chat_id, actor_id) not in ("owner", "admin"):
+            raise ValueError("فقط مالک یا ادمین می‌تواند پیام پین‌شده را برداشته کند")
+    with write_lock:
+        con = connect()
+        con.execute("DELETE FROM pinned_messages WHERE chat_id=?", (chat_id,))
+        con.commit()
+        con.close()
+
+
+def clear_pin(chat_id):
+    with write_lock:
+        con = connect()
+        con.execute("DELETE FROM pinned_messages WHERE chat_id=?", (chat_id,))
+        con.commit()
+        con.close()
 
 
 def save_message(user_id, msg_id):
