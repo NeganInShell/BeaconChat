@@ -20,7 +20,7 @@
 <body>
   <!-- Login -->
   <div id="login" class="login">
-    <div class="login-card glass">
+    <div class="login-card">
       <div class="logo">⚡</div>
       <h1 class="title">BEACON <span>CHAT</span></h1>
       <p class="subtitle">چت ریل‌تایم لوکال و خفن</p>
@@ -46,7 +46,7 @@
   <!-- App -->
   <div id="app" class="app hidden">
     <!-- Sidebar -->
-    <aside class="sidebar glass">
+    <aside class="sidebar">
       <div class="side-head">
         <div class="brand">⚡ BEACON</div>
         <button id="closeSide" class="icon-btn mobile-only" title="بستن">✕</button>
@@ -93,7 +93,7 @@
 
     <!-- Chat -->
     <main class="chat">
-      <header class="chat-header glass">
+      <header class="chat-header">
         <button id="openSide" class="icon-btn mobile-only" title="گفتگوها">☰</button>
         <div class="room" id="roomHead">
           <div class="room-emoji" id="roomEmoji">💬</div>
@@ -129,7 +129,7 @@
       </div>
       <button id="scrollBtn" class="scroll-btn hidden" title="پایین">↓</button>
 
-      <footer class="composer glass">
+      <footer class="composer">
         <div id="replyBar" class="reply-bar hidden">
           <span id="replyText"></span>
           <button id="replyCancel" class="icon-btn sm" title="لغو">✕</button>
@@ -150,7 +150,7 @@
 
   <!-- Modals -->
   <div id="searchModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>جستجو</h3>
       <div class="field"><input id="searchInput" maxlength="120" placeholder="جستجو در پیام‌ها..." autocomplete="off" /></div>
       <ul id="searchResults" class="pick-list"></ul>
@@ -162,7 +162,7 @@
   </div>
 
   <div id="forwardModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>فوروارد پیام</h3>
       <ul id="forwardChatList" class="pick-list"></ul>
       <div class="field"><input id="forwardText" maxlength="4000" placeholder="متن اختیاری (اختیاری)" autocomplete="off" /></div>
@@ -174,7 +174,7 @@
   </div>
 
   <div id="pollModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>نظرسنجی جدید</h3>
       <div class="field"><input id="pollQuestion" maxlength="300" placeholder="سوال نظرسنجی..." autocomplete="off" /></div>
       <div id="pollOptions" class="poll-options"></div>
@@ -187,7 +187,7 @@
   </div>
 
   <div id="stickerModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>استیکر</h3>
       <div id="stickerGrid" class="sticker-grid"></div>
       <div class="modal-actions">
@@ -210,7 +210,7 @@
   </div>
 
   <div id="storyAddModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>استوری جدید</h3>
       <div class="field"><textarea id="storyText" maxlength="1000" rows="4" placeholder="متن استوری..." autocomplete="off"></textarea></div>
       <div class="field"><input id="storyFile" type="file" accept="image/*" /></div>
@@ -239,7 +239,7 @@
   </div>
 
   <div id="profileModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3 id="profTitle">پروفایل من</h3>
       <div id="profileListView">
         <ul id="profileList" class="pick-list"></ul>
@@ -272,7 +272,7 @@
   </div>
 
   <div id="passwordModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>تغییر رمز</h3>
       <p class="modal-sub">رمز فعلی را وارد کن و رمز جدید بساز (حداقل ۸ حرف)</p>
       <div class="field"><input id="pwCurrent" type="password" placeholder="رمز فعلی" autocomplete="current-password" /></div>
@@ -286,7 +286,7 @@
   </div>
 
   <div id="dmModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3>گفتگوی خصوصی</h3>
       <p class="modal-sub">یه نفر رو انتخاب کن</p>
       <div class="field"><input id="dmUser" maxlength="24" placeholder="نام کاربری" autocomplete="off" spellcheck="false" /></div>
@@ -298,7 +298,7 @@
   </div>
 
   <div id="groupModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3 id="groupTitle">گروه جدید</h3>
       <div id="groupNameWrap" class="field"><input id="groupName" maxlength="30" placeholder="نام گروه" autocomplete="off" /></div>
       <div class="field"><input id="groupMember" maxlength="24" placeholder="نام کاربری عضو را وارد کن" autocomplete="off" spellcheck="false" /></div>
@@ -311,7 +311,7 @@
   </div>
 
   <div id="channelModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3 id="channelTitle">کانال‌ها</h3>
       <div id="channelNameWrap" class="field hidden"><input id="channelName" maxlength="40" placeholder="نام کانال" autocomplete="off" /></div>
       <ul id="channelList" class="pick-list"></ul>
@@ -324,7 +324,7 @@
   </div>
 
   <div id="membersModal" class="modal hidden">
-    <div class="modal-card glass">
+    <div class="modal-card">
       <h3 id="membersTitle">اعضای گروه</h3>
       <ul id="membersList" class="pick-list"></ul>
       <div class="modal-actions">
