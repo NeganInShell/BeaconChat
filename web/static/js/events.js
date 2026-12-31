@@ -11,6 +11,8 @@ import { onGlobalSearchInput, hideGlobalSearchResults } from "./modals.js";
 import { doLogout, doLogoutAll } from "./auth.js";
 import { requestNotify, setNotifyMuted, loadNotifyPref } from "./notifications.js";
 import { toggleTheme } from "./theme.js";
+import { getLang, setLang, t } from "./i18n.js";
+import { getPWAStatus, installPWA } from "./pwa.js";
 import {
   openProfile, saveProfile, openProfileAdd, openEditProfile, backToProfileList,
   switchProfile, deleteProfile, openDMModal, submitDM,
@@ -24,15 +26,24 @@ import {
 } from "./modals.js";
 import { initCallBindings } from "./call.js";
 
-function sendLocation() {
+async function sendLocation() {
   if (!state.active || !state.chats[state.active]) return;
   if (!navigator.geolocation) { toast("موقعیت در این مرورگر پشتیبانی نمی‌شود"); return; }
   el.locationBtn.disabled = true;
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
+    async (pos) => {
       el.locationBtn.disabled = false;
-      send({ type: "message", chat_id: state.active, text: "",
-             media: { kind: "location", lat: pos.coords.latitude, lng: pos.coords.longitude } });
+      const chat = state.chats[state.active];
+      const media = { kind: "location", lat: pos.coords.latitude, lng: pos.coords.longitude };
+      const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
+      if (isPrivate) {
+        const { encryptForChat } = await import("./crypto.js");
+        const env = await encryptForChat(chat, { text: "", media });
+        if (!env) { toast("ارسال موقعیت نشد: رمزنگاری ممکن نیست"); return; }
+        send({ type: "message", chat_id: state.active, encrypted: env });
+        return;
+      }
+      send({ type: "message", chat_id: state.active, text: "", media });
     },
     (err) => {
       el.locationBtn.disabled = false;
@@ -173,10 +184,26 @@ export function initEvents() {
     showPage("settings");
     document.getElementById("blockedUsersBlock")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  const refreshPWA = () => {
+    if (!el.pwaStatusText) return;
+    const st = getPWAStatus();
+    el.pwaStatusText.textContent = t(st.key);
+    if (el.pwaInstallBtn) {
+      el.pwaInstallBtn.style.display = st.canInstall ? "inline-flex" : "none";
+      el.pwaInstallBtn.onclick = () => installPWA();
+    }
+  };
+  if (el.langSelect) {
+    el.langSelect.value = getLang();
+    el.langSelect.onchange = () => { setLang(el.langSelect.value); refreshPWA(); };
+  }
+  window.addEventListener("beacon:lang", refreshPWA);
+  window.addEventListener("beacon:pwa", refreshPWA);
+  refreshPWA();
   document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const nav = btn.dataset.nav;
-      if (nav === "newchat") { openDMModal(); return; }
       showPage(nav);
     });
   });

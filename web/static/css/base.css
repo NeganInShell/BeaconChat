@@ -114,3 +114,7 @@ textarea#storyText { min-height: 96px; resize: vertical; }
 .btn-primary, .btn-ghost, .icon-btn, .settings-select, .field input { transition: background .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .1s ease; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: rgba(127,127,127,.35); border-radius: 10px; }
+
+/* pwa/lang settings */
+.pwa-status-text { color: var(--muted); font-size: 13px; line-height: 1.7; margin-bottom: 10px; }
+.lang-row { display: flex; gap: 8px; align-items: center; }

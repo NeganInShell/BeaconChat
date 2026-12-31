@@ -12,13 +12,18 @@ MAX_TEXT = 1000
 
 def _public_story(row, profiles):
     media = None
+    encrypted = None
     if row["media_json"]:
         try:
-            media = json.loads(row["media_json"])
+            raw = json.loads(row["media_json"])
         except json.JSONDecodeError:
-            media = None
+            raw = None
+        if isinstance(raw, dict) and raw.get("__encrypted"):
+            encrypted = raw.get("__encrypted")
+        else:
+            media = raw
     prof = profiles.get(row["user_id"]) or {}
-    return {
+    out = {
         "id": row["id"],
         "user_id": row["user_id"],
         "text": row["text"] or "",
@@ -30,32 +35,43 @@ def _public_story(row, profiles):
         "color": prof.get("color") or "#48dbfb",
         "photo_url": prof.get("photo_url") or "",
     }
+    if encrypted:
+        out["encrypted"] = encrypted
+        out["text"] = ""
+        out["media"] = None
+    return out
 
 
-def add_story(user_id, text, media, profiles):
+def add_story(user_id, text, media, profiles, encrypted=None):
     text = (text or "").strip()[:MAX_TEXT]
-    if media is not None:
-        if not isinstance(media, dict):
-            raise ValueError("استوری نامعتبر است")
-        kind = media.get("kind")
-        if kind == "image":
-            url = str(media.get("url") or "")
-            if not url.startswith("/uploads/") or ".." in url:
-                raise ValueError("پیوست نامعتبر است")
-            media = {"kind": "image", "url": url, "name": str(media.get("name") or "عکس")[:120],
-                     "size": int(media.get("size") or 0)}
-        else:
-            raise ValueError("نوع استوری معتبر نیست")
-    elif not text:
-        raise ValueError("متن استوری را بنویسید")
+    if encrypted is not None:
+        if not isinstance(encrypted, dict):
+            raise ValueError("استوری رمزنگاری‌شده نامعتبر است")
+        text = ""
+        media_json = json.dumps({"__encrypted": encrypted}, ensure_ascii=False)
+    else:
+        if media is not None:
+            if not isinstance(media, dict):
+                raise ValueError("استوری نامعتبر است")
+            kind = media.get("kind")
+            if kind == "image":
+                url = str(media.get("url") or "")
+                if not url.startswith("/uploads/") or ".." in url:
+                    raise ValueError("پیوست نامعتبر است")
+                media = {"kind": "image", "url": url, "name": str(media.get("name") or "عکس")[:120],
+                         "size": int(media.get("size") or 0)}
+            else:
+                raise ValueError("نوع استوری معتبر نیست")
+        elif not text:
+            raise ValueError("متن استوری را بنویسید")
+        media_json = json.dumps(media, ensure_ascii=False) if media else None
     now = time.time()
     sid = uid()
     with write_con() as con:
         # one active story per user: replace any previous active story
         con.execute("DELETE FROM stories WHERE user_id=?", (user_id,))
         con.execute("INSERT INTO stories(id,user_id,text,media_json,created_at,expires_at) VALUES(?,?,?,?,?,?)",
-                    (sid, user_id, text, json.dumps(media, ensure_ascii=False) if media else None,
-                     now, now + STORY_TTL))
+                    (sid, user_id, text, media_json, now, now + STORY_TTL))
     row = con_row(sid)
     return _public_story(row, profiles)
 

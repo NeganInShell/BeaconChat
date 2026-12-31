@@ -125,3 +125,33 @@ export async function encryptForChat(chat, payload) {
   }));
   return encryptPayload(payload, recipients);
 }
+
+export async function encryptFileForChat(chat, file) {
+  if (!chat || (chat.type !== "dm" && chat.type !== "group")) return null;
+  const fileKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await file.arrayBuffer());
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, fileKey, data);
+  const rawKey = await crypto.subtle.exportKey("raw", fileKey);
+  return {
+    blob: new Blob([cipher], { type: "application/octet-stream" }),
+    meta: {
+      enc: 1,
+      alg: "A256GCM",
+      nonce: b64encode(nonce),
+      key: b64encode(rawKey),
+      name: file.name || "file",
+      size: file.size || data.byteLength,
+      mime: file.type || "application/octet-stream",
+    },
+  };
+}
+
+export async function decryptFileBlob(url, meta) {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) throw new Error("دانلود فایل ناموفق بود");
+  const cipher = await res.arrayBuffer();
+  const key = await crypto.subtle.importKey("raw", b64decode(meta.key), { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64decode(meta.nonce) }, key, cipher);
+  return new Blob([plain], { type: meta.mime || "application/octet-stream" });
+}

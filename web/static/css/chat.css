@@ -44,10 +44,10 @@
 .deleted { font-style: italic; color: var(--muted); opacity: .7; }
 
 /* media */
-.media { margin-top: 6px; max-width: 320px; border-radius: 10px; overflow: hidden; }
+.media { margin-top: 6px; max-width: min(320px, 100%); border-radius: 10px; overflow: hidden; }
 .media img, .media video { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; cursor: pointer; background: #000; }
-.media.audio audio { width: 260px; max-width: 100%; margin-top: 4px; }
-.file-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; margin-top: 6px; text-decoration: none; color: var(--text); max-width: 320px; transition: background .2s; }
+.media.audio audio { width: min(260px, 100%); max-width: 100%; margin-top: 4px; }
+.file-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; margin-top: 6px; text-decoration: none; color: var(--text); max-width: min(320px, 100%); transition: background .2s; }
 .file-card:hover { background: var(--hover-strong); }
 .file-ic { font-size: 26px; }
 .file-meta { min-width: 0; }
@@ -110,9 +110,9 @@
 @keyframes flash { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 2px var(--accent); } }
 
 /* ---- poll bubble ---- */
-.poll { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 6px; margin: 2px 0 4px; }
-.poll-question { font-weight: 700; font-size: 13px; color: var(--text); }
-.poll-option { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--stroke); background: var(--bg); color: var(--text); font-size: 12.5px; overflow: hidden; text-align: right; font-family: inherit; }
+.poll { width: min(100%, 360px); display: flex; flex-direction: column; gap: 8px; margin: 4px 0 2px; }
+.poll-question { font-weight: 700; font-size: 14px; color: var(--text); line-height: 1.5; }
+.poll-option { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--stroke); background: var(--surface); color: var(--text); font-size: 13px; overflow: hidden; text-align: right; font-family: inherit; min-width: 0; }
 .poll-option:hover { border-color: var(--accent); }
 .poll-option.my { border-color: var(--accent); background: var(--accent-soft); }
 .poll-fill { position: absolute; inset: 0; background: rgba(51,144,236,.22); width: 0; opacity: .55; transition: width .3s ease; }

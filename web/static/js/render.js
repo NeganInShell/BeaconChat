@@ -2,6 +2,7 @@
 
 import { el } from "./constants.js";
 import { state, esc, toPersianNum, initials, scrollDown, displayName, msgPreview, persianDateKey, lastSeenLabel, renderAvatar, toast } from "./state.js";
+import { t, getLang } from "./i18n.js";
 import { send } from "./connection.js";
 import { openStoryAddModal } from "./modals.js";
 import { startCall } from "./call.js";
@@ -31,7 +32,7 @@ export function renderUsers() {
   if (!ids.length) {
     const li = document.createElement("li");
     li.className = "pick-item";
-    li.textContent = "مخاطبی پیدا نشد.";
+    li.textContent = t("no_contacts");
     list.appendChild(li);
     return;
   }
@@ -47,7 +48,7 @@ export function renderUsers() {
     const name = document.createElement("div"); name.className = "u-name";
     name.textContent = u.display_name || "؟";
     const sub = document.createElement("div"); sub.className = "c-prev";
-    sub.textContent = isOnline ? "آنلاین" : ("آخرین حضور: " + lastSeenLabel(u.last_seen_at));
+    sub.textContent = isOnline ? t("online") : ("آخرین حضور: " + lastSeenLabel(u.last_seen_at));
     meta.append(name, sub);
     const right = document.createElement("div"); right.style.display = "flex"; right.style.alignItems = "center"; right.style.gap = "6px";
     if (isOnline) {
@@ -117,7 +118,7 @@ export function renderBlockedUsers() {
   if (!ids.length) {
     const li = document.createElement("li");
     li.className = "blocked-empty";
-    li.textContent = "کاربر مسدودشده‌ای ندارید.";
+    li.textContent = t("no_blocked");
     list.appendChild(li);
     return;
   }
@@ -153,14 +154,14 @@ export function renderHeader() {
     const o = state.profiles[r.other];
     emoji = o ? o.avatar : "👤"; title = o ? o.display_name : "گفتگو";
     avatarPerson = o || null;
-    sub = state.online.has(r.other) ? (o?.bio || "آنلاین") : "آخرین حضور: " + lastSeenLabel(o?.last_seen_at);
+    sub = state.online.has(r.other) ? (o?.bio || t("online")) : "آخرین حضور: " + lastSeenLabel(o?.last_seen_at);
   } else if (r.type === "group") {
     emoji = "👥"; sub = toPersianNum(r.members.length) + " عضو";
   } else if (r.type === "channel") {
     emoji = "📢"; sub = toPersianNum(r.members.length) + " دنبال‌کننده";
   } else if (r.type === "saved") {
     emoji = "💾"; sub = "پیام‌های ذخیره‌شده";
-  } else sub = toPersianNum(state.online.size) + " آنلاین";
+  } else sub = toPersianNum(state.online.size) + " " + t("online");
   if (avatarPerson && avatarPerson.photo_url) renderAvatar(el.roomEmoji, avatarPerson, emoji);
   else { el.roomEmoji.textContent = ""; el.roomEmoji.textContent = emoji; }
   el.roomTitle.textContent = title; el.roomSub.textContent = sub;

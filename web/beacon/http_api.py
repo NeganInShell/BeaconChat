@@ -61,7 +61,7 @@ def index():
 
 @flask_app.route("/manifest.json")
 def manifest():
-    return send_file(os.path.join(STATIC_DIR, "manifest.json"), mimetype="application/json")
+    return send_file(os.path.join(STATIC_DIR, "manifest.json"), mimetype="application/manifest+json")
 
 
 @flask_app.route("/sw.js")

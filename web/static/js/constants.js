@@ -18,6 +18,7 @@ export const el = {
   settingsBtn: $("settingsBtn"), openAppearanceBtn: $("openAppearanceBtn"),
   openBlockedBtn: $("openBlockedBtn"), blockedUsersList: $("blockedUsersList"),
   passwordBtn: $("passwordBtn"),
+  langSelect: $("langSelect"), pwaStatusText: $("pwaStatusText"), pwaInstallBtn: $("pwaInstallBtn"),
   settingsMeAvatar: $("settingsMeAvatar"), settingsMeName: $("settingsMeName"), settingsMeBio: $("settingsMeBio"),
   backToChats: $("backToChats"), chatView: $("chatView"), bottomNav: $("bottomNav"),
   pageChats: $("pageChats"), pageContacts: $("pageContacts"), pageSettings: $("pageSettings"),

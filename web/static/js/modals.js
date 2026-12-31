@@ -337,23 +337,21 @@ export async function submitForward() {
   const forward_from = fwd?.id || null;
   const chat = state.chats[target];
   const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
-  let text = caption;
+  let payload = { text: caption || fwd?.text || "" , media: fwd?.media || null };
   if (fwd?.encrypted) {
-    const payload = await decryptPayload(fwd.encrypted);
-    if (!payload) { toast("نمی‌توانی پیام رمزنگاری‌شده را رمزگشایی کنی"); return; }
-    text = caption || payload.text || "";
+    const dec = await decryptPayload(fwd.encrypted);
+    if (!dec) { toast("نمی‌توانی پیام رمزنگاری‌شده را رمزگشایی کنی"); return; }
+    payload = { text: caption || dec.text || "", media: dec.media || null, poll: dec.poll || null };
   }
-  if (isPrivate && fwd?.encrypted) {
-    const env = await encryptForChat(chat, { text: text || "" });
-    if (env) {
-      send({ type: "message", chat_id: target, encrypted: env, forward_from });
-      el.forwardModal.classList.add("hidden");
-      state.forwardTarget = null;
-      return;
-    }
-    toast("همه اعضا کلید عمومی ندارند — ارسال بدون رمزنگاری");
+  if (isPrivate) {
+    const env = await encryptForChat(chat, payload);
+    if (!env) { toast("فوروارد نشد: رمزنگاری ممکن نیست"); return; }
+    send({ type: "message", chat_id: target, encrypted: env, forward_from });
+    el.forwardModal.classList.add("hidden");
+    state.forwardTarget = null;
+    return;
   }
-  send({ type: "message", chat_id: target, text, forward_from });
+  send({ type: "message", chat_id: target, text: payload.text || "", media: payload.media || undefined, forward_from });
   el.forwardModal.classList.add("hidden");
   state.forwardTarget = null;
 }
@@ -547,11 +545,21 @@ export function addPollOption() {
   last?.focus();
 }
 
-export function submitPoll() {
+export async function submitPoll() {
   const question = el.pollQuestion.value.trim();
   const options = [...el.pollOptions.querySelectorAll(".poll-option-input")].map((i) => i.value.trim()).filter(Boolean);
   if (!question) { toast("سوال نظرسنجی را بنویسید"); return; }
   if (options.length < 2) { toast("حداقل دو گزینه لازم است"); return; }
+  const chat = state.chats[state.active];
+  const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
+  if (isPrivate) {
+    const text = `📊 نظرسنجی: ${question}\n` + options.map((o, i) => `${i + 1}. ${o}`).join("\n");
+    const env = await encryptForChat(chat, { text, poll: { question, options } });
+    if (!env) { toast("ارسال نظرسنجی نشد: رمزنگاری ممکن نیست"); return; }
+    send({ type: "message", chat_id: state.active, encrypted: env });
+    el.pollModal.classList.add("hidden");
+    return;
+  }
   send({ type: "poll", chat_id: state.active, question, options });
   el.pollModal.classList.add("hidden");
 }
@@ -568,8 +576,17 @@ export function openStickerModal() {
     b.className = "sticker-btn";
     b.textContent = emoji;
     b.title = emoji;
-    b.onclick = () => {
-      send({ type: "message", chat_id: state.active, text: "", media: { kind: "sticker", emoji } });
+    b.onclick = async () => {
+      const chat = state.chats[state.active];
+      const isPrivate = chat && (chat.type === "dm" || chat.type === "group");
+      const media = { kind: "sticker", emoji };
+      if (isPrivate) {
+        const env = await encryptForChat(chat, { text: "", media });
+        if (!env) { toast("ارسال استیکر نشد: رمزنگاری ممکن نیست"); return; }
+        send({ type: "message", chat_id: state.active, encrypted: env });
+      } else {
+        send({ type: "message", chat_id: state.active, text: "", media });
+      }
       el.stickerModal.classList.add("hidden");
     };
     grid.appendChild(b);
@@ -585,23 +602,49 @@ function remainingTimeLabel(expiresAt) {
   return `${toPersianNum(m)} دقیقه باقی`;
 }
 
-export function openStoryViewer(story) {
+export async function openStoryViewer(story) {
   if (!story) return;
   renderAvatar(el.storyAvatar, story, "👤");
   el.storyName.textContent = story.user_id === state.me?.id ? "شما" : story.display_name;
   el.storyTime.textContent = remainingTimeLabel(story.expires_at);
   el.storyBody.innerHTML = "";
-  if (story.media && story.media.kind === "image") {
-    const img = document.createElement("img");
-    img.src = story.media.url; img.alt = ""; img.className = "story-image";
-    el.storyBody.appendChild(img);
-    if (story.text) {
-      const t = document.createElement("div"); t.className = "story-text"; t.textContent = story.text;
+  let content = { text: story.text || "", media: story.media || null };
+  if (story.encrypted) {
+    const loading = document.createElement("div"); loading.className = "story-text"; loading.textContent = "🔒 در حال رمزگشایی...";
+    el.storyBody.appendChild(loading);
+    try {
+      const { decryptPayload, decryptFileBlob } = await import("./crypto.js");
+      const payload = await decryptPayload(story.encrypted);
+      if (!payload) { loading.textContent = "🔒 این استوری برای شما قابل خواندن نیست"; content = null; }
+      else { content = { text: payload.text || "", media: payload.media || null }; loading.remove(); }
+    } catch {
+      el.storyBody.innerHTML = '<div class="story-text">رمزگشایی استوری ناموفق بود</div>';
+      content = null;
+    }
+  }
+  if (content) {
+    if (content.media && content.media.kind === "image") {
+      const img = document.createElement("img");
+      img.alt = content.media.name || "story";
+      img.className = "story-image";
+      if (content.media.enc) {
+        try {
+          const { decryptFileBlob } = await import("./crypto.js");
+          const blob = await decryptFileBlob(content.media.url, content.media.enc);
+          img.src = URL.createObjectURL(blob);
+        } catch { img.alt = "رمزگشایی تصویر ناموفق بود"; }
+      } else {
+        img.src = content.media.url || "";
+      }
+      el.storyBody.appendChild(img);
+      if (content.text) {
+        const t = document.createElement("div"); t.className = "story-text"; t.textContent = content.text;
+        el.storyBody.appendChild(t);
+      }
+    } else {
+      const t = document.createElement("div"); t.className = "story-text"; t.textContent = content.text || "";
       el.storyBody.appendChild(t);
     }
-  } else {
-    const t = document.createElement("div"); t.className = "story-text"; t.textContent = story.text || "";
-    el.storyBody.appendChild(t);
   }
   el.storyFooter.innerHTML = "";
   if (story.user_id === state.me?.id) {
@@ -620,10 +663,18 @@ export function openStoryViewer(story) {
     const btn = document.createElement("button");
     btn.className = "btn-primary story-reply-btn";
     btn.textContent = "ارسال";
-    const submit = () => {
+    const submit = async () => {
       const text = input.value.trim();
       if (!text) { toast("متن پاسخ را بنویسید"); return; }
-      send({ type: "story-reply", id: story.id, text });
+      const owner = state.profiles[story.user_id];
+      if (!owner?.public_key) { toast("پاسخ رمزنگاری‌شده ممکن نیست: کلید کاربر آماده نیست"); return; }
+      const { encryptPayload } = await import("./crypto.js");
+      const env = await encryptPayload({ text: `↩️ پاسخ به استوری: ${text}` }, [
+        { id: story.user_id, public_key: owner.public_key },
+        { id: state.me?.id, public_key: (await (await import("./crypto.js")).ensureKey()).pub },
+      ]);
+      if (!env) { toast("رمزنگاری پاسخ ناموفق بود"); return; }
+      send({ type: "story-reply", id: story.id, encrypted: env });
       input.value = "";
       toast("پاسخ ارسال شد");
     };
@@ -652,13 +703,33 @@ export async function submitStory() {
   if (!text && !file) { toast("متن یا تصویر استوری را وارد کنید"); return; }
   el.storySubmit.disabled = true;
   try {
+    const { ensureKey, encryptPayload, encryptFileForChat } = await import("./crypto.js");
+    const { pub } = await ensureKey();
+    const recipients = Object.values(state.profiles || {})
+      .filter((p) => p && p.id && p.public_key)
+      .map((p) => ({ id: p.id, public_key: p.public_key }));
+    if (!recipients.some((r) => r.id === state.me?.id)) recipients.push({ id: state.me?.id, public_key: pub });
+    if (recipients.length < 1) { toast("کلید رمزنگاری پیدا نشد"); return; }
+    const missing = Object.values(state.profiles || {}).filter((p) => p && p.id && !p.public_key);
+    if (missing.length) {
+      toast("برخی کاربران کلید رمزنگاری ندارند؛ استوری برای همه قابل خواندن نخواهد بود");
+    }
     let media = null;
     if (file) {
-      const res = await uploadFile(file);
-      if (res.kind !== "image") { toast("فقط تصویر مجاز است"); return; }
-      media = { kind: "image", url: res.url, name: res.name, size: res.size };
+      const encFile = await (async () => {
+        const fileKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt","decrypt"]);
+        const nonce = crypto.getRandomValues(new Uint8Array(12));
+        const data = new Uint8Array(await file.arrayBuffer());
+        const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, fileKey, data);
+        const rawKey = await crypto.subtle.exportKey("raw", fileKey);
+        return { blob: new Blob([cipher], { type: "application/octet-stream" }), meta: { enc:1, alg:"A256GCM", nonce:btoa(String.fromCharCode(...nonce)), key:btoa(String.fromCharCode(...new Uint8Array(rawKey))), name:file.name, size:file.size, mime:file.type||"application/octet-stream" } };
+      })();
+      const res = await uploadFile(new File([encFile.blob], "encrypted.bin", { type: "application/octet-stream" }));
+      media = { kind: "image", url: res.url, name: file.name, size: file.size, mime: file.type || "application/octet-stream", enc: encFile.meta };
     }
-    send({ type: "story-create", text, media });
+    const env = await encryptPayload({ text, media }, recipients);
+    if (!env) { toast("رمزنگاری استوری ناموفق بود"); return; }
+    send({ type: "story-create", encrypted: env });
     el.storyAddModal.classList.add("hidden");
   } catch (err) {
     toast(err.message || "خطا");

@@ -54,6 +54,7 @@ ALLOWED_EXT = {
     ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".ico",
     ".mp4", ".webm", ".ogg", ".mov", ".mkv", ".avi", ".mp3", ".wav", ".m4a",
     ".pdf", ".zip", ".txt", ".md", ".csv", ".doc", ".docx", ".xls", ".xlsx",
+    ".bin", ".enc",
 }
 
 # Extensions rendered inline in the browser; anything else is force-downloaded.

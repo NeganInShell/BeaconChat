@@ -6,10 +6,22 @@ import { send } from "./connection.js";
 import { openLight } from "./lightbox.js";
 import { setReply } from "./composer.js";
 import { openForward } from "./modals.js";
-import { decryptPayload } from "./crypto.js";
+import { decryptFileBlob, decryptPayload } from "./crypto.js";
 
 const safeColor = (c, fallback = "#7c5cff") =>
   (typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c)) ? c : fallback;
+
+function safeUploadUrl(url) {
+  return typeof url === "string" && url.startsWith("/uploads/") ? url : "";
+}
+
+async function resolveMediaUrl(media) {
+  if (media?.enc && media.url) {
+    const blob = await decryptFileBlob(media.url, media.enc);
+    return URL.createObjectURL(blob);
+  }
+  return safeUploadUrl(media?.url);
+}
 
 function buildMedia(media) {
   const wrap = document.createElement("div");
@@ -40,19 +52,53 @@ function buildMedia(media) {
     wrap.appendChild(card);
     return wrap;
   }
+
+  if (media.enc) {
+    const shell = document.createElement("div"); shell.className = "media";
+    const status = document.createElement("div"); status.className = "file-card";
+    status.innerHTML = `<div class="file-ic">🔒</div><div class="file-meta"><div class="file-name">${esc(media.name || "فایل رمزگذاری‌شده")}</div><div class="file-size">${fmtSize(media.size || 0)}</div></div>`;
+    wrap.appendChild(status);
+    resolveMediaUrl(media).then((url) => {
+      status.remove();
+      if (media.kind === "image") {
+        shell.className = "media";
+        const img = document.createElement("img"); img.src = url; img.loading = "lazy";
+        img.onclick = () => openLight({ ...media, url }, "image");
+        shell.innerHTML = ""; shell.appendChild(img); wrap.appendChild(shell);
+      } else if (media.kind === "video") {
+        shell.className = "media";
+        const v = document.createElement("video"); v.src = url; v.controls = true; v.preload = "metadata";
+        shell.innerHTML = ""; shell.appendChild(v); wrap.appendChild(shell);
+      } else if (media.kind === "audio") {
+        shell.className = "media audio";
+        const au = document.createElement("audio"); au.src = url; au.controls = true;
+        shell.innerHTML = ""; shell.appendChild(au); wrap.appendChild(shell);
+      } else {
+        const a = document.createElement("a"); a.className = "file-card"; a.href = url;
+        a.download = media.name || "file";
+        a.innerHTML = `<div class="file-ic">📄</div><div class="file-meta"><div class="file-name">${esc(media.name || "فایل")}</div><div class="file-size">${fmtSize(media.size || 0)}</div></div>`;
+        wrap.appendChild(a);
+      }
+    }).catch(() => {
+      status.innerHTML = `<div class="file-ic">⚠️</div><div class="file-meta"><div class="file-name">${esc(media.name || "فایل")}</div><div class="file-size">رمزگشایی ناموفق بود</div></div>`;
+    });
+    return wrap;
+  }
+
+  const plainUrl = safeUploadUrl(media.url);
   if (media.kind === "image") {
     const a = document.createElement("div"); a.className = "media";
-    const img = document.createElement("img"); img.src = media.url; img.loading = "lazy";
+    const img = document.createElement("img"); img.src = plainUrl; img.loading = "lazy";
     img.onclick = () => openLight(media, "image"); a.appendChild(img); wrap.appendChild(a);
   } else if (media.kind === "video") {
     const a = document.createElement("div"); a.className = "media";
-    const v = document.createElement("video"); v.src = media.url; v.controls = true; v.preload = "metadata";
+    const v = document.createElement("video"); v.src = plainUrl; v.controls = true; v.preload = "metadata";
     a.appendChild(v); wrap.appendChild(a);
   } else if (media.kind === "audio") {
     const a = document.createElement("div"); a.className = "media audio";
-    const au = document.createElement("audio"); au.src = media.url; au.controls = true; a.appendChild(au); wrap.appendChild(a);
+    const au = document.createElement("audio"); au.src = plainUrl; au.controls = true; a.appendChild(au); wrap.appendChild(a);
   } else {
-    const a = document.createElement("a"); a.className = "file-card"; a.href = media.url;
+    const a = document.createElement("a"); a.className = "file-card"; a.href = plainUrl;
     a.target = "_blank"; a.download = media.name || "file";
     a.innerHTML = `<div class="file-ic">📄</div><div class="file-meta"><div class="file-name">${esc(media.name || "فایل")}</div><div class="file-size">${fmtSize(media.size || 0)}</div></div>`;
     wrap.appendChild(a);
@@ -217,6 +263,19 @@ export function buildMessageNode(m) {
         body.innerHTML = esc(payload.text).replace(/\n/g, "<br>"); bubble.insertBefore(body, tm);
       }
       if (payload.media) bubble.insertBefore(buildMedia(payload.media), tm);
+      if (payload.poll && !payload.text) {
+        const poll = document.createElement("div"); poll.className = "poll";
+        const q = document.createElement("div"); q.className = "poll-question"; q.textContent = payload.poll.question || "نظرسنجی";
+        poll.appendChild(q);
+        (payload.poll.options || []).forEach((opt, idx) => {
+          const row = document.createElement("div"); row.className = "poll-option";
+          const label = document.createElement("span"); label.className = "poll-label"; label.textContent = `${idx + 1}. ${opt}`;
+          row.appendChild(label); poll.appendChild(row);
+        });
+        const hint = document.createElement("div"); hint.className = "poll-hint"; hint.textContent = "نظرسنجی رمزنگاری‌شده";
+        poll.appendChild(hint);
+        bubble.insertBefore(poll, tm);
+      }
       const chat = state.chats[m.chat_id];
       if (chat) {
         chat.preview = msgPreview(m);

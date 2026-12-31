@@ -1,7 +1,7 @@
 // Service worker: offline app shell for Beacon Chat (LAN PWA).
 // Network-first for API/uploads; cache-first for static shell; cached index for navigation.
 
-const CACHE = "beacon-shell-v7";
+const CACHE = "beacon-shell-v11";
 const SHELL = [
   "/",
   "/static/css/base.css",
@@ -16,6 +16,7 @@ const SHELL = [
   "/static/js/constants.js",
   "/static/js/crypto.js",
   "/static/js/events.js",
+  "/static/js/i18n.js",
   "/static/js/inbound.js",
   "/static/js/jalali.js",
   "/static/js/lightbox.js",
@@ -23,6 +24,7 @@ const SHELL = [
   "/static/js/message_view.js",
   "/static/js/modals.js",
   "/static/js/notifications.js",
+  "/static/js/pwa.js",
   "/static/js/render.js",
   "/static/js/settings.js",
   "/static/js/state.js",

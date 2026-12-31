@@ -129,6 +129,10 @@ async def handle_poll(ws, user, msg):
     chat_id = msg.get("chat_id")
     _require_write(user, chat_id)
     _check_dm_block(chat_id, user["id"])
+    from ..db.chats import get_chat
+    chat = get_chat(chat_id)
+    if chat and chat.get("type") in ("dm", "group"):
+        raise ValueError("نظرسنجی در چت خصوصی باید به‌صورت رمزنگاری‌شده ارسال شود")
     m = db_msg.add_poll(chat_id, user["id"], msg.get("question"), msg.get("options"), _profiles())
     await send_to_chat(chat_id, {"type": "message", **m})
     await push_chat_lists(chat_member_ids(chat_id), _profiles())
@@ -186,9 +190,22 @@ async def handle_message(ws, user, msg):
     chat_id = msg.get("chat_id")
     _require_write(user, chat_id)
     _check_dm_block(chat_id, user["id"])
-    m = db_msg.add_message(chat_id, user["id"], msg.get("text"), _clean_media(msg.get("media")),
+    encrypted = _clean_encrypted(msg.get("encrypted"))
+    # Enforce E2EE for private chats.
+    from ..db.chats import get_chat
+    chat = get_chat(chat_id)
+    is_private = bool(chat and chat.get("type") in ("dm", "group"))
+    if is_private and encrypted is None:
+        raise ValueError("پیام‌های خصوصی باید رمزنگاری سرتاسری شوند")
+    text = msg.get("text")
+    media = msg.get("media")
+    if is_private:
+        # No plaintext content on server for private chats.
+        text = ""
+        media = None
+    m = db_msg.add_message(chat_id, user["id"], text, _clean_media(media),
                            msg.get("reply_to"), msg.get("forward_from"), _profiles(),
-                           encrypted=_clean_encrypted(msg.get("encrypted")))
+                           encrypted=encrypted)
     await send_to_chat(chat_id, {"type": "message", **m})
     await push_chat_lists(chat_member_ids(chat_id), _profiles())
 
