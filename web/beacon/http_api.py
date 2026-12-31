@@ -12,11 +12,15 @@ from .config import (
     ALLOWED_EXT,
     AUTH_RATE_MAX,
     AUTH_RATE_WINDOW,
+    CERT_FILE,
     HTTP_PORT,
+    HTTPS_PORT,
     INLINE_EXT,
+    KEY_FILE,
     MAX_UPLOAD,
     SESSION_COOKIE,
     SESSION_TTL,
+    SSL_ENABLED,
     STATIC_DIR,
     UPLOAD_DIR,
 )
@@ -208,7 +212,10 @@ def uploaded(name):
 
 
 def run_flask():
-    flask_app.run(host="0.0.0.0", port=HTTP_PORT, threaded=True)
+    kwargs = {"host": "0.0.0.0", "port": HTTPS_PORT if SSL_ENABLED else HTTP_PORT, "threaded": True}
+    if SSL_ENABLED:
+        kwargs["ssl_context"] = (CERT_FILE, KEY_FILE)
+    flask_app.run(**kwargs)
 
 
 def start_flask_thread():

@@ -70,6 +70,13 @@ export async function onPhotoInputChange(e) {
     if (data && data.url) {
       state.selPhotoUrl = data.url;
       renderPhotoPreview();
+      // Persist immediately for existing profiles so refresh doesn't lose it.
+      if (!profileAddMode && editingProfileId) {
+        send({ type: "profile-update", profile_id: editingProfileId, photo_url: state.selPhotoUrl });
+        toast("عکس پروفایل ذخیره شد ✅");
+      } else {
+        toast("عکس آپلود شد؛ دکمه ذخیره را بزنید");
+      }
     } else {
       toast("آپلود عکس نشد");
     }
@@ -82,6 +89,10 @@ export function clearProfilePhoto() {
   if (!state.selPhotoUrl) { toast("عکسی برای حذف نیست"); return; }
   state.selPhotoUrl = "";
   renderPhotoPreview();
+  if (!profileAddMode && editingProfileId) {
+    send({ type: "profile-update", profile_id: editingProfileId, photo_url: "" });
+    toast("عکس پروفایل حذف شد");
+  }
 }
 
 export function openProfile() {
@@ -599,6 +610,27 @@ export function openStoryViewer(story) {
     del.textContent = "حذف استوری";
     del.onclick = () => { send({ type: "story-delete", id: story.id }); el.storyViewer.classList.add("hidden"); };
     el.storyFooter.appendChild(del);
+  } else {
+    const wrap = document.createElement("div");
+    wrap.className = "story-reply-wrap";
+    const input = document.createElement("input");
+    input.className = "story-reply-input";
+    input.placeholder = "پاسخ به استوری...";
+    input.maxLength = 500;
+    const btn = document.createElement("button");
+    btn.className = "btn-primary story-reply-btn";
+    btn.textContent = "ارسال";
+    const submit = () => {
+      const text = input.value.trim();
+      if (!text) { toast("متن پاسخ را بنویسید"); return; }
+      send({ type: "story-reply", id: story.id, text });
+      input.value = "";
+      toast("پاسخ ارسال شد");
+    };
+    btn.onclick = submit;
+    input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } };
+    wrap.append(input, btn);
+    el.storyFooter.appendChild(wrap);
   }
   el.storyViewer.classList.remove("hidden");
 }

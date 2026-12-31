@@ -10,7 +10,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Response
 
 from . import state
-from .config import SESSION_COOKIE, WS_PORT
+from .config import CERT_FILE, KEY_FILE, SESSION_COOKIE, SSL_ENABLED, WS_PORT, WSS_PORT
 from .db import chats as db_chats
 from .db import users as db_users
 from .db.chats import chat_summaries
@@ -97,5 +97,12 @@ async def handler(websocket):
 
 
 async def run_ws():
-    async with serve(handler, "0.0.0.0", WS_PORT, process_request=process_request, max_size=1 << 20):
+    ssl_context = None
+    port = WS_PORT
+    if SSL_ENABLED:
+        import ssl
+        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ssl_context.load_cert_chain(CERT_FILE, KEY_FILE)
+        port = WSS_PORT
+    async with serve(handler, "0.0.0.0", port, process_request=process_request, max_size=1 << 20, ssl=ssl_context):
         await asyncio.get_running_loop().create_future()

@@ -3,6 +3,17 @@
 import { state, displayName } from "./state.js";
 import { openRoom } from "./render.js";
 
+const NOTIFY_KEY = "beacon_notify_muted";
+export function loadNotifyPref() {
+  try { state.notifyMuted = localStorage.getItem(NOTIFY_KEY) === "1"; } catch {}
+  return state.notifyMuted;
+}
+export function setNotifyMuted(v) {
+  state.notifyMuted = !!v;
+  try { localStorage.setItem(NOTIFY_KEY, state.notifyMuted ? "1" : "0"); } catch {}
+  return state.notifyMuted;
+}
+
 export function requestNotify() {
   try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch {}
 }
@@ -20,10 +31,18 @@ export function playBeep() {
   } catch {}
 }
 
+function isChatMuted(chat) {
+  if (!chat) return false;
+  if (!chat.muted) return false;
+  const until = Number(chat.muted_until || 0);
+  if (!until) return true; // forever
+  return (Date.now() / 1000) < until;
+}
+
 export function maybeNotify(m, chat) {
   if (m.sender === state.me?.id || m.deleted) return;
   if (document.visibilityState === "visible" && m.chat_id === state.active) return;
-  if (chat?.muted || state.notifyMuted) return;
+  if (state.notifyMuted || isChatMuted(chat)) return;
   const title = chat?.type === "dm" ? displayName(m.sender) : (chat?.name || "Beacon") + " • " + displayName(m.sender);
   const body = m.text || (m.media ? "📎 رسانه" : "");
   try {

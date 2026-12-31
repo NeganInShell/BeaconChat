@@ -1,7 +1,7 @@
 // Rendering of profile, chat list, header, message history and typing indicator.
 
 import { el } from "./constants.js";
-import { state, esc, toPersianNum, initials, scrollDown, displayName, msgPreview, persianDateKey, lastSeenLabel, renderAvatar } from "./state.js";
+import { state, esc, toPersianNum, initials, scrollDown, displayName, msgPreview, persianDateKey, lastSeenLabel, renderAvatar, toast } from "./state.js";
 import { send } from "./connection.js";
 import { openStoryAddModal } from "./modals.js";
 import { startCall } from "./call.js";
@@ -13,30 +13,57 @@ export function renderMe() {
   renderAvatar(el.meAvatar, me);
   el.meName.textContent = me.display_name;
   el.meBio.textContent = me.bio || "@" + me.username;
+  if (el.settingsMeAvatar) renderAvatar(el.settingsMeAvatar, me);
+  if (el.settingsMeName) el.settingsMeName.textContent = me.display_name;
+  if (el.settingsMeBio) el.settingsMeBio.textContent = me.bio || "@" + me.username;
 }
 
 const safeColor = (c) => (typeof c === "string" && /^#[0-9a-f]{3,8}$/i.test(c) ? c : "#7c5cff");
 
 export function renderUsers() {
   const list = el.userList; list.innerHTML = "";
-  const ids = [...state.online].filter((id) => id !== state.me?.id);
-  el.onlineCount.textContent = toPersianNum(ids.length + 1);
+  const allIds = Object.keys(state.profiles || {}).filter((id) => id !== state.me?.id);
+  const onlineIds = allIds.filter((id) => state.online.has(id));
+  const offlineIds = allIds.filter((id) => !state.online.has(id));
+  const ids = [...onlineIds, ...offlineIds];
+  el.onlineCount.textContent = toPersianNum(onlineIds.length + (state.me?.id ? 1 : 0));
+
+  if (!ids.length) {
+    const li = document.createElement("li");
+    li.className = "pick-item";
+    li.textContent = "مخاطبی پیدا نشد.";
+    list.appendChild(li);
+    return;
+  }
+
   ids.forEach((id) => {
     const u = state.profiles[id] || { avatar: "👤", color: "#7c5cff", display_name: "؟" };
+    const isOnline = state.online.has(id);
     const li = document.createElement("li"); li.className = "user-item";
     const av = document.createElement("div"); av.className = "u-avatar";
     av.style.background = safeColor(u.color) + "22";
     renderAvatar(av, u, initials(u.display_name));
-    const name = document.createElement("span"); name.className = "u-name";
+    const meta = document.createElement("div"); meta.className = "c-meta";
+    const name = document.createElement("div"); name.className = "u-name";
     name.textContent = u.display_name || "؟";
-    const dot = document.createElement("span"); dot.className = "live-dot";
-    const callAudio = document.createElement("button"); callAudio.className = "u-call-btn";
-    callAudio.textContent = "📞"; callAudio.title = "تماس صوتی";
-    callAudio.onclick = (e) => { e.stopPropagation(); startCall(u.id, "audio"); };
-    const callVideo = document.createElement("button"); callVideo.className = "u-call-btn";
-    callVideo.textContent = "🎥"; callVideo.title = "تماس تصویری";
-    callVideo.onclick = (e) => { e.stopPropagation(); startCall(u.id, "video"); };
-    li.append(av, name, dot, callAudio, callVideo);
+    const sub = document.createElement("div"); sub.className = "c-prev";
+    sub.textContent = isOnline ? "آنلاین" : ("آخرین حضور: " + lastSeenLabel(u.last_seen_at));
+    meta.append(name, sub);
+    const right = document.createElement("div"); right.style.display = "flex"; right.style.alignItems = "center"; right.style.gap = "6px";
+    if (isOnline) {
+      const dot = document.createElement("span"); dot.className = "live-dot";
+      const callAudio = document.createElement("button"); callAudio.className = "u-call-btn";
+      callAudio.textContent = "📞"; callAudio.title = "تماس صوتی";
+      callAudio.onclick = (e) => { e.stopPropagation(); startCall(u.id, "audio"); };
+      const callVideo = document.createElement("button"); callVideo.className = "u-call-btn";
+      callVideo.textContent = "🎥"; callVideo.title = "تماس تصویری";
+      callVideo.onclick = (e) => { e.stopPropagation(); startCall(u.id, "video"); };
+      right.append(dot, callAudio, callVideo);
+    } else {
+      const off = document.createElement("span"); off.style.color = "var(--muted)"; off.style.fontSize = "12px"; off.textContent = "آفلاین";
+      right.append(off);
+    }
+    li.append(av, meta, right);
     li.onclick = () => openDM(u.username);
     list.appendChild(li);
   });
@@ -57,7 +84,8 @@ export function renderChats() {
       label = o ? o.display_name : "گفتگو";
     } else if (r.type === "group") av = "👥";
     else if (r.type === "channel") av = "📢";
-    else if (r.type === "saved") av = "💾";
+    else if (r.type === "saved") { av = "💾"; label = "پیام‌های ذخیره‌شده"; }
+    else if (r.type === "global") { label = "گفتگوی عمومی"; }
     const avEl = document.createElement("div"); avEl.className = "c-avatar";
     if (r.type === "dm" && state.profiles[r.other]?.photo_url) {
       renderAvatar(avEl, state.profiles[r.other], "👤");
@@ -81,12 +109,50 @@ export function renderChats() {
   });
 }
 
+export function renderBlockedUsers() {
+  if (!el.blockedUsersList) return;
+  const list = el.blockedUsersList;
+  list.innerHTML = "";
+  const ids = [...state.blocked];
+  if (!ids.length) {
+    const li = document.createElement("li");
+    li.className = "blocked-empty";
+    li.textContent = "کاربر مسدودشده‌ای ندارید.";
+    list.appendChild(li);
+    return;
+  }
+  ids.forEach((id) => {
+    const u = state.profiles[id] || { display_name: "کاربر", username: "", avatar: "👤", color: "#7c5cff" };
+    const li = document.createElement("li");
+    li.className = "blocked-item";
+    const av = document.createElement("div"); av.className = "u-avatar";
+    renderAvatar(av, u, "👤");
+    const meta = document.createElement("div"); meta.className = "blocked-meta";
+    const name = document.createElement("div"); name.className = "blocked-name";
+    name.textContent = u.display_name || u.username || "کاربر";
+    const sub = document.createElement("div"); sub.className = "blocked-sub";
+    sub.textContent = u.username ? "@" + u.username : "—";
+    meta.append(name, sub);
+    const btn = document.createElement("button");
+    btn.className = "btn-ghost sm";
+    btn.textContent = "رفع مسدودیت";
+    btn.onclick = () => {
+      if (!u.username) { toast("نام کاربری این کاربر در دسترس نیست"); return; }
+      send({ type: "unblock", username: u.username });
+    };
+    li.append(av, meta, btn);
+    list.appendChild(li);
+  });
+}
+
 export function renderHeader() {
   const r = state.chats[state.active]; if (!r) return;
   let emoji = "💬", title = r.name || "پارتی چت", sub = "";
+  let avatarPerson = null;
   if (r.type === "dm") {
     const o = state.profiles[r.other];
     emoji = o ? o.avatar : "👤"; title = o ? o.display_name : "گفتگو";
+    avatarPerson = o || null;
     sub = state.online.has(r.other) ? (o?.bio || "آنلاین") : "آخرین حضور: " + lastSeenLabel(o?.last_seen_at);
   } else if (r.type === "group") {
     emoji = "👥"; sub = toPersianNum(r.members.length) + " عضو";
@@ -95,7 +161,9 @@ export function renderHeader() {
   } else if (r.type === "saved") {
     emoji = "💾"; sub = "پیام‌های ذخیره‌شده";
   } else sub = toPersianNum(state.online.size) + " آنلاین";
-  el.roomEmoji.textContent = emoji; el.roomTitle.textContent = title; el.roomSub.textContent = sub;
+  if (avatarPerson && avatarPerson.photo_url) renderAvatar(el.roomEmoji, avatarPerson, emoji);
+  else { el.roomEmoji.textContent = ""; el.roomEmoji.textContent = emoji; }
+  el.roomTitle.textContent = title; el.roomSub.textContent = sub;
   el.addMember.classList.toggle("hidden", r.type !== "group" || r.role !== "owner");
   el.membersBtn.classList.toggle("hidden", r.type !== "group");
   el.leaveRoom.classList.toggle("hidden", r.type === "global");
@@ -103,8 +171,10 @@ export function renderHeader() {
   const isChat = r.type !== "global" && r.type !== "saved";
   el.pinBtn.classList.toggle("hidden", !isChat);
   el.muteBtn.classList.toggle("hidden", !isChat);
+  const mutedUntil = Number(r.muted_until || 0);
+  const isMuted = !!r.muted && (!mutedUntil || (Date.now() / 1000) < mutedUntil);
   el.pinBtn.classList.toggle("active", r.pinned);
-  el.muteBtn.textContent = r.muted ? "🔇" : "🔊";
+  el.muteBtn.textContent = isMuted ? "🔇" : "🔊";
   renderPinned();
   const isDm = r.type === "dm";
   el.blockBtn.classList.toggle("hidden", !isDm);
@@ -207,12 +277,34 @@ export function markActiveRead() {
   renderChats();
 }
 
+export function showPage(name) {
+  const pages = { chats: el.pageChats, contacts: el.pageContacts, settings: el.pageSettings };
+  Object.entries(pages).forEach(([k, node]) => node && node.classList.toggle("active", k === name));
+  document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
+    const nav = btn.dataset.nav;
+    btn.classList.toggle("active", nav === name);
+  });
+  if (el.chatView) el.chatView.classList.remove("active");
+  el.app?.classList.remove("chat-open");
+}
+
+export function openChatView() {
+  el.chatView?.classList.add("active");
+  el.app?.classList.add("chat-open");
+}
+
+export function closeChatView() {
+  el.chatView?.classList.remove("active");
+  el.app?.classList.remove("chat-open");
+}
+
 export function openRoom(id) {
   if (!state.chats[id]) return;
   state.active = id;
   state.replyTo = null;
   el.replyBar.classList.add("hidden");
   el.app.classList.remove("show-sidebar");
+  openChatView();
   if (!state.messages[id]) {
     state.messages[id] = [];
     send({ type: "history", chat_id: id, limit: 50 });

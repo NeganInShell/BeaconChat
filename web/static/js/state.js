@@ -53,7 +53,12 @@ export function toast(t) {
 
 export const isNearBottom = () => el.messages.scrollHeight - el.messages.scrollTop - el.messages.clientHeight < 90;
 export const scrollDown = (force) => { if (force || isNearBottom()) el.messages.scrollTop = el.messages.scrollHeight; };
-export function wsUrl() { return (location.protocol === "https:" ? "wss://" : "ws://") + location.hostname + ":8765"; }
+export function wsUrl() {
+  const isHttps = location.protocol === "https:";
+  const proto = isHttps ? "wss://" : "ws://";
+  const port = isHttps ? "8766" : "8765";
+  return proto + location.hostname + ":" + port;
+}
 export function clearRuntime() {
   state.ws = null; state.me = null; state.profiles = {}; state.online = new Set();
   state.chats = {}; state.messages = {}; state.hasMore = {}; state.nextBefore = {};

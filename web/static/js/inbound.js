@@ -7,7 +7,7 @@ import { enterApp, send } from "./connection.js";
 import { requestNotify, maybeNotify } from "./notifications.js";
 import {
   renderMe, renderUsers, renderChats, renderHeader, renderMessages,
-  renderPinned, renderTyping, appendMessage, appendHistory, openRoom, renderStories,
+  renderPinned, renderTyping, appendMessage, appendHistory, openRoom, renderStories, showPage, renderBlockedUsers,
 } from "./render.js";
 import { openStoryViewer } from "./modals.js";
 import { handleCallOffer, handleCallAnswer, handleCallIce, handleCallEnd, handleCallCancel, onUserLeft as onCallTargetLeft } from "./call.js";
@@ -45,6 +45,11 @@ export function handle(m) {
     case "call-end": return handleCallEnd(m);
     case "call-cancel": return handleCallCancel(m);
     case "story-view": return onStoryView(m);
+    case "story-reply-ok": {
+      el.storyViewer?.classList.add("hidden");
+      if (m.chat_id) openRoom(m.chat_id);
+      return;
+    }
     case "system": return onSystem(m);
     case "error": return toast(m.text || "خطا");
   }
@@ -69,7 +74,9 @@ function onWelcome(m) {
   (m.chats || []).forEach((c) => { state.chats[c.id] = c; });
   if (!state.chats[state.active]) state.active = (m.chats?.[0]?.id) || "global";
   enterApp(); renderMe(); renderUsers(); renderChats();
-  openRoom(state.active);
+  if (!state.chats[state.active]) state.active = "global";
+  renderHeader(); renderBlockedUsers();
+  showPage("chats");
   toast("متصل شدی ⚡"); requestNotify();
   el.sendBtn.disabled = el.msgInput.disabled = false;
   send({ type: "stories-list" });
@@ -82,7 +89,7 @@ function onChatList(chats) {
   Object.keys(state.chats).forEach((id) => {
     if (id !== "global" && !incoming.has(id)) delete state.chats[id];
   });
-  if (!state.chats[state.active]) { state.active = "global"; openRoom("global"); }
+  if (!state.chats[state.active]) state.active = "global";
   renderChats(); renderHeader();
 }
 
@@ -242,7 +249,7 @@ function onGroupMembers(m) {
 function onBlocked(m) {
   if (m.blocked) state.blocked.add(m.user_id);
   else state.blocked.delete(m.user_id);
-  renderHeader();
+  renderHeader(); renderBlockedUsers();
 }
 
 function onSystem(m) {

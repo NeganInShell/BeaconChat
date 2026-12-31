@@ -171,18 +171,50 @@ def init_db():
             _migrate_v1(con)
         _migrate_v3(con)
         _migrate_v4(con)
+        _repair_messages_fk(con)
         _migrate_v5(con)
         _migrate_v6(con)
         _migrate_v7(con)
         _migrate_v8(con)
         _migrate_v9(con)
         _migrate_v10(con)
+        _migrate_v11(con)
         con.execute("INSERT OR IGNORE INTO chats(id,type,name,created_at) VALUES(?,?,?,?)",
                     (GLOBAL_CHAT, "global", "پارتی چت", time.time()))
         con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)",
                     (str(SCHEMA_VERSION),))
         con.commit()
         con.close()
+
+
+def _repair_messages_fk(con):
+    """Repair broken messages table that references dropped _v4_chats.
+
+    This can happen if v4 migration was interrupted/ran under legacy FK
+    rewrite behavior. Rebuild messages in-place preserving data.
+    """
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='messages'").fetchone()
+    if not row or "_v4_chats" not in (row[0] or ""):
+        return
+    con.execute("PRAGMA foreign_keys=OFF")
+    con.execute("CREATE TABLE _fix_messages("
+                "id TEXT PRIMARY KEY,"
+                "chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,"
+                "sender_id TEXT NOT NULL REFERENCES users(id),"
+                "text TEXT NOT NULL DEFAULT '',"
+                "media_json TEXT,"
+                "reply_to TEXT,"
+                "forward_from TEXT,"
+                "created_at REAL NOT NULL,"
+                "edited_at REAL,"
+                "deleted_all INTEGER NOT NULL DEFAULT 0,"
+                "encrypted TEXT)")
+    con.execute("INSERT INTO _fix_messages(id,chat_id,sender_id,text,media_json,reply_to,forward_from,created_at,edited_at,deleted_all,encrypted) "
+                "SELECT id,chat_id,sender_id,text,media_json,reply_to,forward_from,created_at,edited_at,deleted_all,encrypted FROM messages")
+    con.execute("DROP TABLE messages")
+    con.execute("ALTER TABLE _fix_messages RENAME TO messages")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_msg_chat_time ON messages(chat_id, created_at DESC)")
+    con.execute("PRAGMA foreign_keys=ON")
 
 
 def _is_legacy(con):
@@ -296,6 +328,12 @@ def _migrate_v10(con):
     msg_cols = [r[1] for r in con.execute("PRAGMA table_info(messages)")]
     if "encrypted" not in msg_cols:
         con.execute("ALTER TABLE messages ADD COLUMN encrypted TEXT")
+
+def _migrate_v11(con):
+    """v10 -> v11: timed mute for chat members."""
+    cols = [r[1] for r in con.execute("PRAGMA table_info(chat_members)")]
+    if "muted_until" not in cols:
+        con.execute("ALTER TABLE chat_members ADD COLUMN muted_until REAL NOT NULL DEFAULT 0")
 
 
 def _migrate_v9(con):

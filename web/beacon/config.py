@@ -10,7 +10,13 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 HTTP_PORT = 8080
 WS_PORT = 8765
-SCHEMA_VERSION = 10
+HTTPS_PORT = 8443
+WSS_PORT = 8766
+SSL_ENABLED = os.environ.get("BEACON_SSL", "0") == "1"
+CERT_DIR = os.path.join(ROOT, ".cert")
+CERT_FILE = os.path.join(CERT_DIR, "cert.pem")
+KEY_FILE = os.path.join(CERT_DIR, "key.pem")
+SCHEMA_VERSION = 11
 MAX_UPLOAD = 60 * 1024 * 1024
 MAX_TEXT = 4000
 MAX_HISTORY_PAGE = 100

@@ -83,7 +83,7 @@ def blocked_users(user_id):
 def chat_summaries(user_id, profiles):
     con = connect()
     rows = con.execute(
-        "SELECT c.*,m.role,m.last_read_at,m.pinned,m.muted FROM chat_members cm "
+        "SELECT c.*,m.role,m.last_read_at,m.pinned,m.muted,m.muted_until FROM chat_members cm "
         "JOIN chats c ON c.id=cm.chat_id JOIN chat_members m ON m.chat_id=c.id AND m.user_id=? "
         "WHERE cm.user_id=? ORDER BY m.pinned DESC,c.created_at ASC", (user_id, user_id)).fetchall()
     out = []
@@ -104,9 +104,15 @@ def chat_summaries(user_id, profiles):
             (cid, user_id, r["last_read_at"], user_id)).fetchone()[0]
         members = [x["user_id"] for x in con.execute(
             "SELECT user_id FROM chat_members WHERE chat_id=?", (cid,)).fetchall()]
+        muted_until = float(r["muted_until"] or 0)
+        muted = bool(r["muted"])
+        if muted and muted_until and muted_until <= time.time():
+            muted = False
+            muted_until = 0
         summ = {
             "id": cid, "type": r["type"], "name": r["name"], "owner": r["owner_id"],
-            "role": r["role"], "pinned": bool(r["pinned"]), "muted": bool(r["muted"]),
+            "role": r["role"], "pinned": bool(r["pinned"]), "muted": muted,
+            "muted_until": muted_until,
             "members": members, "unread": unread,
             "last_at": last["created_at"] if last else r["created_at"],
             "preview": (last["text"] or ("🔒 پیام رمزنگاری‌شده" if last["encrypted"] else ("📎 فایل" if last["media_json"] else ""))) if last else "",
@@ -124,7 +130,7 @@ def chat_summaries(user_id, profiles):
             "ORDER BY s.created_at DESC LIMIT 1", (user_id,)).fetchone()
         out.append({
             "id": "saved", "type": "saved", "name": "ذخیره‌شدگان", "owner": user_id,
-            "role": "owner", "pinned": True, "muted": False,
+            "role": "owner", "pinned": True, "muted": False, "muted_until": 0,
             "members": [user_id], "unread": 0,
             "last_at": last["created_at"] if last else 0,
             "preview": (last["text"] or ("🔒 پیام رمزنگاری‌شده" if last["encrypted"] else ("📎 فایل" if last["media_json"] else ""))) if last else "",
@@ -321,12 +327,20 @@ def set_read(chat_id, user_id, up_to):
                     "WHERE chat_id=? AND user_id=?", (float(up_to or time.time()), chat_id, user_id))
 
 
-def set_flags(chat_id, user_id, pinned=None, muted=None):
+def set_flags(chat_id, user_id, pinned=None, muted=None, muted_until=None):
     updates, args = [], []
     if pinned is not None:
         updates.append("pinned=?"); args.append(1 if pinned else 0)
     if muted is not None:
         updates.append("muted=?"); args.append(1 if muted else 0)
+        if muted:
+            # muted_until: 0 means forever unless explicitly provided
+            if muted_until is not None:
+                updates.append("muted_until=?"); args.append(float(muted_until))
+        else:
+            updates.append("muted_until=?"); args.append(0)
+    if muted is None and muted_until is not None:
+        updates.append("muted_until=?"); args.append(float(muted_until))
     if not updates:
         return
     with write_con() as con:

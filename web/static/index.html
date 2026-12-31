@@ -45,107 +45,177 @@
 
   <!-- App -->
   <div id="app" class="app hidden">
-    <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="side-head">
-        <div class="brand">⚡ BEACON</div>
-        <button id="closeSide" class="icon-btn mobile-only" title="بستن">✕</button>
-      </div>
+    <div class="app-shell">
+      <!-- Main pages -->
+      <main class="pages">
+        <!-- Chats / Home -->
+        <section id="pageChats" class="page active" data-page="chats">
+          <header class="page-header">
+            <div class="page-header-main">
+              <button id="editProfileMini" class="avatar-btn" title="پروفایل">
+                <span id="meAvatar">👤</span>
+              </button>
+              <div class="page-title-wrap">
+                <div class="page-title">Beacon</div>
+                <div class="page-subtitle" id="meName">—</div>
+              </div>
+            </div>
+            <div class="page-header-actions">
+              <button id="globalSearchBtn" class="icon-btn" title="جستجو">🔍</button>
+            </div>
+          </header>
 
-      <div class="search-bar">
-        <span>🔍</span>
-        <input id="globalSearch" maxlength="120" placeholder="جستجو در همه پیام‌ها..." autocomplete="off" />
-      </div>
-      <div id="globalSearchResults" class="global-search-results hidden"></div>
+          <div class="page-body">
+            <div class="search-bar page-search">
+              <span>🔍</span>
+              <input id="globalSearch" maxlength="120" placeholder="جستجو..." autocomplete="off" />
+            </div>
+            <div id="globalSearchResults" class="global-search-results hidden"></div>
 
-      <div class="me-card">
-        <div class="me-avatar" id="meAvatar">👤</div>
-        <div class="me-meta">
-          <div class="me-name" id="meName">—</div>
-          <div class="me-bio" id="meBio"></div>
-        </div>
-        <button id="editProfile" class="icon-btn" title="ویرایش پروفایل">✎</button>
-      </div>
+            <div id="storiesBar" class="stories-bar"></div>
 
-      <div id="storiesBar" class="stories-bar"></div>
-
-      <div class="section-title">
-        <span>گفتگوها</span>
-        <span class="side-actions">
-          <button id="channelBtn" class="icon-btn sm" title="کانال‌ها">📢</button>
-          <button id="addConv" class="icon-btn sm" title="جدید">＋</button>
-        </span>
-      </div>
-      <ul id="convList" class="conv-list"></ul>
-
-      <div class="section-title">
-        <span>آنلاین <b id="onlineCount" class="cnt">۰</b></span>
-      </div>
-      <ul id="userList" class="user-list"></ul>
-
-      <div class="me-footer">
-        <button id="themeBtn" class="btn-ghost sm" title="تغییر تم">🌙</button>
-        <button id="passwordBtn" class="btn-ghost sm" title="تغییر رمز">🔐</button>
-        <button id="logoutAllBtn" class="btn-ghost sm" title="خروج از همه دستگاه‌ها">⏻</button>
-        <button id="logoutBtn" class="btn-ghost sm" title="خروج">🚪</button>
-      </div>
-    </aside>
-
-    <!-- Chat -->
-    <main class="chat">
-      <header class="chat-header">
-        <button id="openSide" class="icon-btn mobile-only" title="گفتگوها">☰</button>
-        <div class="room" id="roomHead">
-          <div class="room-emoji" id="roomEmoji">💬</div>
-          <div>
-            <div class="room-title" id="roomTitle">پارتی چت</div>
-            <div class="room-sub" id="roomSub">۰ آنلاین</div>
+            <div class="section-title">
+              <span>گفتگوها</span>
+              <span class="side-actions">
+                <button id="channelBtn" class="icon-btn sm" title="کانال‌ها">📢</button>
+                <button id="addConv" class="icon-btn sm" title="گفتگوی جدید">＋</button>
+              </span>
+            </div>
+            <ul id="convList" class="conv-list"></ul>
           </div>
-        </div>
-        <div class="head-actions">
-          <button id="searchBtn" class="btn-ghost" title="جستجو">🔍</button>
-          <button id="pinBtn" class="btn-ghost hidden" title="پین">📌</button>
-          <button id="muteBtn" class="btn-ghost hidden" title="بی‌صدا">🔊</button>
-          <button id="blockBtn" class="btn-ghost hidden" title="بلو">🚫</button>
-          <button id="notifyBtn" class="btn-ghost" title="اعلان‌ها">🔔</button>
-          <button id="addMember" class="btn-ghost hidden" title="افزودن عضو">➕</button>
-          <button id="membersBtn" class="btn-ghost hidden" title="مدیریت اعضا">👥</button>
-          <button id="leaveRoom" class="btn-ghost hidden" title="خروج">⎋</button>
-        </div>
-      </header>
+        </section>
 
-      <div id="pinnedBanner" class="pinned-banner hidden">
-        <span class="pinned-ic">📌</span>
-        <span id="pinnedText" class="pinned-text"></span>
-        <button id="pinnedUnpin" class="icon-btn sm" title="برداشتن پین">✕</button>
-      </div>
+        <!-- Contacts -->
+        <section id="pageContacts" class="page" data-page="contacts">
+          <header class="page-header">
+            <div class="page-header-main">
+              <div class="page-title-wrap">
+                <div class="page-title">مخاطبین</div>
+                <div class="page-subtitle"><span id="onlineCount">۰</span> آنلاین</div>
+              </div>
+            </div>
+          </header>
+          <div class="page-body">
+            <div class="section-title">
+              <span>همه مخاطبین</span>
+            </div>
+            <ul id="userList" class="user-list contacts-list"></ul>
+          </div>
+        </section>
 
-      <div id="messages" class="messages"></div>
-      <button id="loadOlder" class="load-older hidden">بارگذاری پیام‌های قدیمی‌تر</button>
+        <!-- Settings -->
+        <section id="pageSettings" class="page" data-page="settings">
+          <header class="page-header">
+            <div class="page-header-main">
+              <div class="page-title-wrap">
+                <div class="page-title">تنظیمات</div>
+                <div class="page-subtitle" id="meBio">—</div>
+              </div>
+            </div>
+          </header>
+          <div class="page-body settings-page-body">
+            <div class="settings-profile-card">
+              <div class="settings-profile-avatar" id="settingsMeAvatar">👤</div>
+              <div class="settings-profile-meta">
+                <div class="settings-profile-name" id="settingsMeName">—</div>
+                <div class="settings-profile-bio" id="settingsMeBio">—</div>
+              </div>
+            </div>
 
-      <div id="typing" class="typing hidden">
-        <span class="dots"><i></i><i></i><i></i></span>
-        <span id="typingText"></span>
-      </div>
-      <button id="scrollBtn" class="scroll-btn hidden" title="پایین">↓</button>
+            <div class="settings-list">
+              <button id="editProfile" class="settings-item" type="button"><span class="si-ic">👤</span><span class="si-tx">ویرایش پروفایل</span><span class="si-arr">›</span></button>
+              <button id="openAppearanceBtn" class="settings-item" type="button"><span class="si-ic">🎨</span><span class="si-tx">ظاهر و تم</span><span class="si-arr">›</span></button>
+              <button id="themeBtn" class="settings-item" type="button"><span class="si-ic">🌓</span><span class="si-tx">تغییر سریع تم</span><span class="si-arr">›</span></button>
+              <button id="openBlockedBtn" class="settings-item" type="button"><span class="si-ic">🚫</span><span class="si-tx">کاربران مسدودشده</span><span class="si-arr">›</span></button>
+              <button id="passwordBtn" class="settings-item" type="button"><span class="si-ic">🔐</span><span class="si-tx">تغییر رمز عبور</span><span class="si-arr">›</span></button>
+              <button id="logoutAllBtn" class="settings-item" type="button"><span class="si-ic">⏻</span><span class="si-tx">خروج از همه دستگاه‌ها</span><span class="si-arr">›</span></button>
+              <button id="logoutBtn" class="settings-item danger" type="button"><span class="si-ic">🚪</span><span class="si-tx">خروج</span><span class="si-arr">›</span></button>
+            </div>
 
-      <footer class="composer">
-        <div id="replyBar" class="reply-bar hidden">
-          <span id="replyText"></span>
-          <button id="replyCancel" class="icon-btn sm" title="لغو">✕</button>
+            <div class="settings-block" id="blockedUsersBlock">
+              <div class="settings-block-title">کاربران مسدودشده</div>
+              <ul id="blockedUsersList" class="blocked-list"></ul>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Chat view -->
+      <section id="chatView" class="chat-view chat">
+        <header class="chat-header">
+          <button id="backToChats" class="icon-btn" title="بازگشت">→</button>
+          <div class="room" id="roomHead">
+            <div class="room-emoji" id="roomEmoji">💬</div>
+            <div>
+              <div class="room-title" id="roomTitle">گفتگو</div>
+              <div class="room-sub" id="roomSub">—</div>
+            </div>
+          </div>
+          <div class="head-actions">
+            <button id="searchBtn" class="btn-ghost" title="جستجو">🔍</button>
+            <button id="pinBtn" class="btn-ghost hidden" title="پین">📌</button>
+            <button id="muteBtn" class="btn-ghost hidden" title="بی‌صدا">🔊</button>
+            <button id="blockBtn" class="btn-ghost hidden" title="بلو">🚫</button>
+            <button id="notifyBtn" class="btn-ghost" title="اعلان‌ها">🔔</button>
+            <button id="addMember" class="btn-ghost hidden" title="افزودن عضو">➕</button>
+            <button id="membersBtn" class="btn-ghost hidden" title="مدیریت اعضا">👥</button>
+            <button id="leaveRoom" class="btn-ghost hidden" title="خروج">⎋</button>
+          </div>
+        </header>
+
+        <div id="pinnedBanner" class="pinned-banner hidden">
+          <span class="pinned-ic">📌</span>
+          <span id="pinnedText" class="pinned-text"></span>
+          <button id="pinnedUnpin" class="icon-btn sm" title="برداشتن پین">✕</button>
         </div>
-        <div class="composer-row">
-          <button id="attachBtn" class="icon-btn" title="پیوست">📎</button>
-          <button id="pollBtn" class="icon-btn" title="نظرسنجی">📊</button>
-          <button id="stickerBtn" class="icon-btn" title="استیکر">🎭</button>
-          <button id="locationBtn" class="icon-btn" title="موقعیت">📍</button>
-          <input id="fileInput" type="file" class="hidden" multiple />
-          <input id="msgInput" placeholder="یه چیزی بنویس..." autocomplete="off" disabled />
-          <button id="voiceBtn" class="icon-btn" title="صوتی">🎤</button>
-          <button id="sendBtn" class="btn-send" disabled>➤</button>
+
+        <div id="messages" class="messages"></div>
+        <button id="loadOlder" class="load-older hidden">بارگذاری پیام‌های قدیمی‌تر</button>
+
+        <div id="typing" class="typing hidden">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span id="typingText"></span>
         </div>
-      </footer>
-    </main>
+        <button id="scrollBtn" class="scroll-btn hidden" title="پایین">↓</button>
+
+        <footer class="composer">
+          <div id="replyBar" class="reply-bar hidden">
+            <span id="replyText"></span>
+            <button id="replyCancel" class="icon-btn sm" title="لغو">✕</button>
+          </div>
+          <div class="composer-row">
+            <button id="attachBtn" class="icon-btn" title="پیوست">📎</button>
+            <button id="pollBtn" class="icon-btn" title="نظرسنجی">📊</button>
+            <button id="stickerBtn" class="icon-btn" title="استیکر">🎭</button>
+            <button id="locationBtn" class="icon-btn" title="موقعیت">📍</button>
+            <input id="fileInput" type="file" class="hidden" multiple />
+            <input id="msgInput" placeholder="پیام..." autocomplete="off" disabled />
+            <button id="voiceBtn" class="icon-btn" title="صوتی">🎤</button>
+            <button id="sendBtn" class="btn-send" disabled>➤</button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- Bottom nav -->
+      <nav id="bottomNav" class="bottom-nav">
+        <button class="nav-item active" data-nav="chats" type="button">
+          <span class="nav-ic">💬</span>
+          <span class="nav-tx">چت‌ها</span>
+        </button>
+        <button class="nav-item" data-nav="contacts" type="button">
+          <span class="nav-ic">👥</span>
+          <span class="nav-tx">مخاطبین</span>
+        </button>
+        <button class="nav-item nav-item-main" id="newChatNavBtn" data-nav="newchat" type="button">
+          <span class="nav-ic">＋</span>
+          <span class="nav-tx">چت جدید</span>
+        </button>
+        <button class="nav-item" data-nav="settings" type="button">
+          <span class="nav-ic">⚙️</span>
+          <span class="nav-tx">تنظیمات</span>
+        </button>
+      </nav>
+    </div>
   </div>
 
   <!-- Modals -->
@@ -319,6 +389,72 @@
         <button id="channelSubmit" class="btn-primary hidden">ساخت کانال</button>
         <button id="channelCreateBtn" class="btn-primary">＋ ساخت کانال</button>
         <button id="channelCancel" class="btn-ghost">بستن</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-card settings-card">
+      <h3>تنظیمات</h3>
+      <p class="modal-sub">ظاهر برنامه را شبیه تلگرام و سلیقه خودت تنظیم کن.</p>
+
+      <div class="settings-section">
+        <div class="settings-label">تم</div>
+        <div id="themePresetGrid" class="theme-preset-grid"></div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">حالت خودکار شب/روز</div>
+        <label class="settings-toggle"><input id="autoThemeToggle" type="checkbox" /> <span>فعال‌سازی بر اساس زمان</span></label>
+        <div class="settings-auto-grid">
+          <label class="settings-field"><span>تم روز</span><select id="dayThemeSelect" class="settings-select"></select></label>
+          <label class="settings-field"><span>تم شب</span><select id="nightThemeSelect" class="settings-select"></select></label>
+          <label class="settings-field"><span>شروع روز</span><input id="dayStartInput" class="settings-select" type="time" /></label>
+          <label class="settings-field"><span>شروع شب</span><input id="nightStartInput" class="settings-select" type="time" /></label>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">رنگ اصلی (Accent)</div>
+        <div id="accentGrid" class="accent-grid"></div>
+        <button id="accentReset" class="btn-ghost sm settings-inline-btn" type="button">بازگشت به رنگ تم</button>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">اندازه فونت پیام‌ها: <span id="fontSizeValue" class="settings-value"></span></div>
+        <input id="fontSizeRange" class="settings-range" type="range" min="12" max="22" step="1" />
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">فونت</div>
+        <select id="fontFamilySelect" class="settings-select"></select>
+        <p class="settings-hint">فونت‌ها کاملاً محلی/سیستمی هستند (بدون وابستگی خارجی).</p>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">گردی حباب پیام: <span id="bubbleRadiusValue" class="settings-value"></span></div>
+        <input id="bubbleRadiusRange" class="settings-range" type="range" min="0" max="20" step="1" />
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">پس‌زمینه چت</div>
+        <select id="chatBgSelect" class="settings-select">
+          <option value="dots">نقطه‌ای (تلگرامی)</option>
+          <option value="none">ساده</option>
+        </select>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">تراکم</div>
+        <select id="densitySelect" class="settings-select">
+          <option value="comfortable">راحت</option>
+          <option value="compact">فشرده</option>
+        </select>
+      </div>
+
+      <div class="modal-actions">
+        <button id="settingsReset" class="btn-ghost">بازنشانی</button>
+        <button id="settingsClose" class="btn-primary">بستن</button>
       </div>
     </div>
   </div>

@@ -5,10 +5,11 @@ import { state, isNearBottom, scrollDown } from "./state.js";
 import { send } from "./connection.js";
 import { sendMessage, uploadFiles, sendTyping, clearReply, recordVoice, stopRecording } from "./composer.js";
 import { toast } from "./state.js";
-import { openRoom } from "./render.js";
+import { openRoom, showPage, closeChatView } from "./render.js";
+import { openSettingsModal } from "./settings.js";
 import { onGlobalSearchInput, hideGlobalSearchResults } from "./modals.js";
 import { doLogout, doLogoutAll } from "./auth.js";
-import { requestNotify } from "./notifications.js";
+import { requestNotify, setNotifyMuted, loadNotifyPref } from "./notifications.js";
 import { toggleTheme } from "./theme.js";
 import {
   openProfile, saveProfile, openProfileAdd, openEditProfile, backToProfileList,
@@ -83,7 +84,17 @@ export function initEvents() {
   };
   el.muteBtn.onclick = () => {
     const r = state.chats[state.active]; if (!r) return;
-    send({ type: "chat-flags", chat_id: state.active, muted: !r.muted });
+    if (r.muted) { send({ type: "chat-flags", chat_id: state.active, muted: false, muted_until: 0 }); return; }
+    const choice = window.prompt("بی‌صدا کردن: 1=۱ ساعت، 8=۸ ساعت، f=برای همیشه، خالی=لغو", "1");
+    if (!choice) return;
+    const v = choice.trim().toLowerCase();
+    let mutedUntil = 0;
+    if (v === "1") mutedUntil = (Date.now() / 1000) + 60*60;
+    else if (v === "8") mutedUntil = (Date.now() / 1000) + 8*60*60;
+    else if (v === "f" || v === "forever" || v === "همیشه") mutedUntil = 0;
+    else { toast("گزینه نامعتبر"); return; }
+    send({ type: "chat-flags", chat_id: state.active, muted: true, muted_until: mutedUntil });
+    toast(mutedUntil === 0 ? "چت برای همیشه بی‌صدا شد" : "چت موقتاً بی‌صدا شد");
   };
 
   el.loadOlder.onclick = () => {
@@ -117,8 +128,10 @@ export function initEvents() {
     const blocked = state.blocked.has(r.other);
     send({ type: blocked ? "unblock" : "block", username: u.username });
   };
+  loadNotifyPref();
+  el.notifyBtn.textContent = state.notifyMuted ? "🔕" : "🔔";
   el.notifyBtn.onclick = () => {
-    state.notifyMuted = !state.notifyMuted;
+    setNotifyMuted(!state.notifyMuted);
     el.notifyBtn.textContent = state.notifyMuted ? "🔕" : "🔔";
     if (!state.notifyMuted) requestNotify();
   };
@@ -145,12 +158,28 @@ export function initEvents() {
     if (id !== "global" && r) {
       if (r.type === "channel") send({ type: "channel-unsubscribe", chat_id: id });
       else send({ type: "group-leave", chat_id: id });
-      openRoom("global");
+      closeChatView();
+      showPage("chats");
     }
   };
 
-  el.openSide.onclick = () => el.app.classList.add("show-sidebar");
-  el.closeSide.onclick = () => el.app.classList.remove("show-sidebar");
+  if (el.openSide) el.openSide.onclick = () => el.app.classList.add("show-sidebar");
+  if (el.closeSide) el.closeSide.onclick = () => el.app.classList.remove("show-sidebar");
+  if (el.backToChats) el.backToChats.onclick = () => { closeChatView(); showPage("chats"); };
+  if (el.globalSearchBtn) el.globalSearchBtn.onclick = () => { showPage("chats"); el.globalSearch?.focus(); };
+  if (el.editProfileMini) el.editProfileMini.onclick = () => showPage("settings");
+  if (el.openAppearanceBtn) el.openAppearanceBtn.onclick = () => openSettingsModal();
+  if (el.openBlockedBtn) el.openBlockedBtn.onclick = () => {
+    showPage("settings");
+    document.getElementById("blockedUsersBlock")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nav = btn.dataset.nav;
+      if (nav === "newchat") { openDMModal(); return; }
+      showPage(nav);
+    });
+  });
   el.lbClose.onclick = () => el.lightbox.classList.add("hidden");
   el.lightbox.onclick = (e) => { if (e.target === el.lightbox) el.lightbox.classList.add("hidden"); };
   el.messages.onscroll = () => {
@@ -161,7 +190,7 @@ export function initEvents() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") [el.profileModal, el.dmModal, el.groupModal, el.lightbox,
       el.searchModal, el.forwardModal, el.passwordModal, el.channelModal, el.membersModal,
-      el.pollModal, el.stickerModal, el.storyAddModal].forEach((m) => m.classList.add("hidden"));
+      el.pollModal, el.stickerModal, el.storyAddModal, el.settingsModal].forEach((m) => m && m.classList.add("hidden"));
     if (e.key === "Escape") el.storyViewer.classList.add("hidden");
     if (e.key === "Escape" && !el.forwardModal.classList.contains("hidden")) state.forwardTarget = null;
   });

@@ -129,5 +129,11 @@ async def handle_group_members(ws, user, msg):
 
 async def handle_chat_flags(ws, user, msg):
     chat_id = msg.get("chat_id")
-    db_chat.set_flags(chat_id, user["id"], pinned=msg.get("pinned"), muted=msg.get("muted"))
+    muted_until = msg.get("muted_until")
+    if muted_until is not None:
+        try:
+            muted_until = float(muted_until)
+        except (TypeError, ValueError):
+            muted_until = None
+    db_chat.set_flags(chat_id, user["id"], pinned=msg.get("pinned"), muted=msg.get("muted"), muted_until=muted_until)
     await push_chat_lists([user["id"]], _profiles())

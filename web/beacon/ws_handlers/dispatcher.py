@@ -48,6 +48,7 @@ HANDLERS = {
     "stories-list": story_handlers.handle_stories_list,
     "story-view": story_handlers.handle_story_view,
     "story-delete": story_handlers.handle_story_delete,
+    "story-reply": story_handlers.handle_story_reply,
     "unblock": chat_handlers.handle_unblock,
     "call-offer": call_handlers.handle_call_offer,
     "call-answer": call_handlers.handle_call_answer,

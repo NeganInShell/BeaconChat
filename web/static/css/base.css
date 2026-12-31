@@ -46,6 +46,7 @@
 html, body { height: 100%; }
 body {
   font-family: var(--font);
+  font-size: var(--base-font-size, 15px);
   background: var(--bg);
   color: var(--text);
   overflow: hidden;
@@ -101,5 +102,15 @@ textarea#storyText { min-height: 96px; resize: vertical; }
 .auth-error { margin-top: 12px; color: #ff8a8a; font-size: 13px; background: rgba(255,107,107,.10); border: 1px solid rgba(255,107,107,.28); border-radius: 10px; padding: 8px 12px; }
 
 /* ---------- Sidebar footer & small buttons ---------- */
-.me-footer { display: flex; gap: 8px; padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--stroke); }
+.me-footer { display: flex; gap: 8px; padding-top: 12px; margin-top: 8px; border-top: 1px solid var(--stroke); flex-wrap: wrap; }
+.me-footer .btn-ghost.sm { min-width: 42px; }
 
+
+/* industrial polish */
+.page-header { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.settings-profile-card, .settings-block, .modal-card, .login-card { box-shadow: var(--shadow); }
+.conv-item, .user-item, .settings-item { border: 1px solid transparent; }
+.conv-item:hover, .user-item:hover { border-color: var(--stroke); }
+.btn-primary, .btn-ghost, .icon-btn, .settings-select, .field input { transition: background .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .1s ease; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(127,127,127,.35); border-radius: 10px; }

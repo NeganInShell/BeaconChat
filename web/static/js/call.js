@@ -117,7 +117,11 @@ export async function startCall(targetId, kind = "audio") {
   try {
     pc = await _startPeer(kind, targetId);
   } catch (err) {
-    toast(kind === "video" ? "دسترسی به دوربین/میکروفون رد شد" : "دسترسی به میکروفون رد شد");
+    const insecure = location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
+    const msg = insecure
+      ? "مرورگر روی HTTP شبکه محلی دسترسی میکروفون/دوربین را می‌بندد. برای تماس: از localhost استفاده کن یا HTTPS/پرچم insecure-origin فعال کن."
+      : (kind === "video" ? "دسترسی به دوربین/میکروفون رد شد" : "دسترسی به میکروفون رد شد");
+    toast(msg);
     endCall();
     return;
   }
@@ -152,7 +156,11 @@ export async function acceptCall() {
   try {
     pc = await _startPeer(kind, targetId);
   } catch (err) {
-    toast(kind === "video" ? "دسترسی به دوربین/میکروفون رد شد" : "دسترسی به میکروفون رد شد");
+    const insecure = location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
+    const msg = insecure
+      ? "مرورگر روی HTTP شبکه محلی دسترسی میکروفون/دوربین را می‌بندد. برای تماس: از localhost استفاده کن یا HTTPS/پرچم insecure-origin فعال کن."
+      : (kind === "video" ? "دسترسی به دوربین/میکروفون رد شد" : "دسترسی به میکروفون رد شد");
+    toast(msg);
     send({ type: "call-cancel", target: targetId });
     endCall();
     return;

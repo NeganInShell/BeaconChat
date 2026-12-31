@@ -101,3 +101,56 @@
 .call-btn.end { background: #ef4444; }
 .call-btn.mute { background: #334155; }
 .call-btn.hidden { display: none; }
+
+/* ---------- Settings modal ---------- */
+.settings-card { width: min(560px, 100%); }
+.settings-section { margin-bottom: 16px; }
+.settings-label { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.settings-value { color: var(--accent); font-weight: 700; font-size: 12px; }
+.settings-hint { margin-top: 6px; font-size: 11px; color: var(--muted); line-height: 1.6; }
+.settings-range { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.settings-select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--stroke); background: var(--surface); color: var(--text); font-family: var(--font); font-size: 14px; outline: none; }
+.settings-select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.settings-inline-btn { margin-top: 8px; width: auto; flex: none; }
+
+.theme-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.theme-preset { border: 1px solid var(--stroke); background: var(--surface); border-radius: 12px; padding: 10px; display: flex; align-items: center; gap: 10px; color: var(--text); text-align: right; transition: transform .1s, border-color .2s, background .2s; }
+.theme-preset:hover { transform: translateY(-1px); background: var(--hover); }
+.theme-preset.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.tp-swatches { width: 44px; height: 44px; border-radius: 10px; background: var(--preview-bg); border: 1px solid var(--stroke); display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px; padding: 5px; flex: 0 0 44px; }
+.tp-swatches i { border-radius: 3px; background: var(--preview-surface); }
+.tp-swatches i:nth-child(2) { background: var(--preview-accent); }
+.tp-swatches i:nth-child(3) { background: var(--preview-accent); opacity: .6; grid-column: span 2; }
+.tp-label { font-size: 13px; font-weight: 600; }
+
+.accent-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.accent-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform .1s; }
+.accent-swatch:hover { transform: scale(1.12); }
+.accent-swatch.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+
+@media (max-width: 520px) {
+  .theme-preset-grid { grid-template-columns: 1fr; }
+}
+
+/* auto theme */
+.settings-toggle { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); margin-bottom: 10px; }
+.settings-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+.settings-auto-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.settings-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+@media (max-width: 520px) { .settings-auto-grid { grid-template-columns: 1fr; } }
+
+/* blocked users */
+.settings-block { margin-top: 18px; padding: 14px; background: var(--surface); border: 1px solid var(--stroke); border-radius: 18px; }
+.settings-block-title { font-size: 14px; font-weight: 800; margin-bottom: 10px; color: var(--text); }
+.blocked-list { display: flex; flex-direction: column; gap: 8px; }
+.blocked-item { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: var(--bg); border: 1px solid var(--stroke); }
+.blocked-meta { flex: 1; min-width: 0; }
+.blocked-name { font-size: 14px; font-weight: 700; }
+.blocked-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.blocked-empty { color: var(--muted); font-size: 13px; padding: 6px 2px; }
+
+/* story reply */
+.story-reply-wrap { display: flex; gap: 8px; width: min(520px, 100%); }
+.story-reply-input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: #fff; font-family: var(--font); }
+.story-reply-input::placeholder { color: #bbb; }
+.story-reply-btn { width: auto; padding: 10px 14px; }
